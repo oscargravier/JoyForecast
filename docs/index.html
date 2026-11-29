@@ -35,7 +35,7 @@ const KIND = {
       { title: L('Force', 'Strength'), unit: L('nœuds · flèches : direction principale', 'knots · arrows: main direction'),
         idx: 1, beginAtZero: true, topDir: 3,
         extra: { idx: 2, label: L('rafales', 'gusts'), fill: true }, obsExtra: { idx: 2, label: L('rafales', 'gusts') } },
-      { title: 'Direction', unit: L('la flèche pointe où va le vent ; en haut, en noir : direction principale et traits fins des modèles', 'arrows point where the wind is going; top row: main direction in black, thin strokes for each model'), idx: 3, dir: true },
+      { title: 'Direction', unit: L('flèche noire : où va le vent, direction majoritaire ; traits de couleur : chaque modèle', 'black arrow: where the wind is going, majority direction; coloured strokes: each model'), idx: 3, dir: true },
     ],
     fmt: r => `${JF.fix(r[1], 0)} / ${JF.fix(r[2], 0)} kt ${JF.compass(r[3])}`,
   },
@@ -45,7 +45,7 @@ const KIND = {
       { title: L('Hauteur significative', 'Significant height'), unit: L('m · flèches : direction principale', 'm · arrows: main direction'),
         idx: 1, beginAtZero: true, topDir: 3, extra: { idx: 4, label: L('houle primaire', 'primary swell') } },
       { title: L('Période de pic', 'Peak period'), unit: 's', idx: 2, extra: { idx: 5, label: L('houle primaire', 'primary swell') } },
-      { title: 'Direction', unit: L('la flèche pointe où va la houle ; en haut, en noir : direction principale et traits fins des modèles', 'arrows point where the swell is going; top row: main direction in black, thin strokes for each model'), idx: 3, dir: true },
+      { title: 'Direction', unit: L('flèche noire : où va la houle, direction majoritaire ; traits de couleur : chaque modèle', 'black arrow: where the swell is going, majority direction; coloured strokes: each model'), idx: 3, dir: true },
     ],
     fmt: r => `${JF.fix(r[1], 1)} m · ${JF.fix(r[2], 0)} s ${JF.compass(r[3])}`,
   },
@@ -126,11 +126,11 @@ function datasets(panel, spec) {
 
 // Une ligne de flèches par série affichée, puis les relevés (en noir), dans l'ordre de la légende.
 function arrowLanes(panel, spec, end) {
-  const lanes = panel.series(selection(panel)).map(s => ({ color: s.color, rows: s.rows, idx: spec.idx, tolMs: 91 * 60e3 }));
-  if (panel.obs) {                     // en tête : la direction principale, avec celle de chaque modèle
+  if (panel.obs) {                     // une seule ligne : la direction principale, et celle de chaque modèle autour
     const groups = end ? topDirGroups(panel, { ...spec, topDir: spec.idx }, end) : () => [];
-    lanes.unshift({ groups, weight: 1.8 });
+    return [{ groups, weight: 3.6 }];
   }
+  const lanes = panel.series(selection(panel)).map(s => ({ color: s.color, rows: s.rows, idx: spec.idx, tolMs: 91 * 60e3 }));
   if (panel.obs) lanes.push({ color: JF.css('--text-primary'), rows: panel.obs.rows, idx: spec.idx,
                               tolMs: (panel.kind === 'wave' ? 40 : 20) * 60e3 });
   return lanes;

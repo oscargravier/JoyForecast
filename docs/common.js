@@ -201,13 +201,18 @@ const JF = (() => {
   const Y_AXIS_PX = 40;
 
   // Flèche qui part d'où vient le vent (ou la houle) et pointe là où il va.
+  // Contour de la flèche (ajouté au chemin courant), centré sur (x, y), pointe dans le sens du vent.
+  function arrowPath(ctx, x, y, dir, size) {
+    const k = size / 20, r = (dir + 180) * Math.PI / 180, cos = Math.cos(r), sin = Math.sin(r);
+    const pt = (px, py) => [x + k * (px * cos - py * sin), y + k * (px * sin + py * cos)];
+    [[0, -10], [6, 6], [0, 3], [-6, 6]].forEach(([px, py], i) => ctx[i ? 'lineTo' : 'moveTo'](...pt(px, py)));
+    ctx.closePath();
+  }
+
   function drawArrow(ctx, x, y, dir, size, color) {
     ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate((dir + 180) * Math.PI / 180);
-    ctx.scale(size / 20, size / 20);
     ctx.fillStyle = color;
-    ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(6, 6); ctx.lineTo(0, 3); ctx.lineTo(-6, 6); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); arrowPath(ctx, x, y, dir, size); ctx.fill();
     ctx.restore();
   }
 
@@ -227,7 +232,7 @@ const JF = (() => {
       lanes.forEach(lane => {
         const h = unit * (lane.weight || 1), y = top + h / 2;
         top += h;
-        if (lane.groups) { drawGroups(ctx, x, a, lane.groups(), y, true); return; }
+        if (lane.groups) { drawGroups(ctx, x, a, lane.groups(), y, true, 28); return; }
         for (let t = Math.ceil(x.min / H) * H; t <= x.max; t += H) {
           if (localHour(t) % step) continue;
           const r = nearest(lane.rows, t, lane.tolMs);
@@ -275,14 +280,16 @@ const JF = (() => {
   const topBandHeight = withArrows => (withArrows ? ARROW_BAND_PX : 0) + DAY_BAND_PX;
 
   // Flèche fine (un trait et une pointe) : la direction d'un modèle, posée sur la flèche noire.
+  // Trait fin partant du centre (x, y) vers où va le vent selon un modèle, terminé par une pointe.
+  // L'appelant découpe la partie cachée sous la grande flèche : seul ce qui dépasse du contour se voit.
   function drawThinArrow(ctx, x, y, dir, len, color) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate((dir + 180) * Math.PI / 180);
-    ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(0, len / 2); ctx.lineTo(0, -len / 2);
-    ctx.moveTo(-3, -len / 2 + 4); ctx.lineTo(0, -len / 2); ctx.lineTo(3, -len / 2 + 4);
+    ctx.moveTo(0, 0); ctx.lineTo(0, -len);
+    ctx.moveTo(-3.5, -len + 4.5); ctx.lineTo(0, -len); ctx.lineTo(3.5, -len + 4.5);
     ctx.stroke();
     ctx.restore();
   }
@@ -291,7 +298,7 @@ const JF = (() => {
   // direction à peu près constante, au milieu de la période, avec un trait fin sous toute la période.
   // Une flèche noire au milieu de chaque groupe, un trait gris sous toute sa durée ; avec `thin`,
   // la direction de chaque modèle en traits fins de couleur posés sur la flèche noire.
-  function drawGroups(ctx, x, a, groups, y, thin) {
+  function drawGroups(ctx, x, a, groups, y, thin, size = 22) {
     let lastMid = -Infinity;
     for (const g of groups) {
       const x0 = Math.max(a.left, x.getPixelForValue(g.t0)), x1 = Math.min(a.right, x.getPixelForValue(g.t1));
@@ -299,12 +306,21 @@ const JF = (() => {
       if (x1 < a.left || x0 > a.right) continue;
       ctx.save();
       ctx.strokeStyle = css('--line'); ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(x0 + 1, y + 12); ctx.lineTo(x1 - 1, y + 12); ctx.stroke();
+      const lineY = y + (thin ? size / 2 + 12 : size / 2 + 1);
+      ctx.beginPath(); ctx.moveTo(x0 + 1, lineY); ctx.lineTo(x1 - 1, lineY); ctx.stroke();
       ctx.restore();
-      if (mid < a.left || mid > a.right || mid - lastMid < 24) continue;   // pas de flèches qui se chevauchent
+      if (mid < a.left || mid > a.right || mid - lastMid < size + (thin ? 20 : 2)) continue;   // pas de chevauchement
       lastMid = mid;
-      drawArrow(ctx, mid, y, g.dir, 22, g.color);
-      if (thin) for (const m of g.models) drawThinArrow(ctx, mid, y, m.dir, 18, m.color);
+      if (thin && g.models.length) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(mid - size * 2, y - size * 2, size * 4, size * 4);
+        arrowPath(ctx, mid, y, g.dir, size);
+        ctx.clip('evenodd');                 // tout sauf l'intérieur de la grande flèche
+        for (const m of g.models) drawThinArrow(ctx, mid, y, m.dir, size / 2 + 10, m.color);
+        ctx.restore();
+      }
+      drawArrow(ctx, mid, y, g.dir, size, g.color);
     }
   }
 
