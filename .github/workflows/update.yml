@@ -1,0 +1,58 @@
+name: Mise à jour vent et houle
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail : une commande ratée dans un tube arrête l'étape
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+
+      # La branche data est la seule copie de l'archive : si elle existe mais qu'on ne peut pas
+      # la lire, on s'arrête plutôt que de l'écraser par une base vide.
+      - name: Récupérer la base existante
+        run: |
+          mkdir -p store
+          status=0
+          git ls-remote --exit-code --heads origin data > /dev/null || status=$?
+          if [ "$status" -eq 2 ]; then
+            echo "Premier lancement : pas encore de branche data."
+            exit 0
+          fi
+          [ "$status" -eq 0 ] || { echo "Branche data injoignable (code $status)."; exit 1; }
+          git fetch --depth=1 origin data
+          git show FETCH_HEAD:weather.db.gz | gunzip > store/weather.db
+          git show FETCH_HEAD:data.json > store/data.json || true
+
+      - name: Collecter, noter, exporter
+        run: python3 collect.py --db store/weather.db --out store/data.json
+
+      - name: Publier sur la branche data (sans historique)
+        working-directory: store
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gzip -6 -c weather.db > weather.db.gz
+          size=$(stat -c %s weather.db.gz)
+          echo "Archive compressée : $((size / 1048576)) Mo"
+          [ "$size" -lt $((95 * 1048576)) ] || { echo "Archive trop grosse pour GitHub : baisse MAX_DB_MB."; exit 1; }
+          git init -q -b data
+          git add weather.db.gz data.json
+          git -c user.name="joyforecast-bot" -c user.email="joyforecast-bot@users.noreply.github.com" \
+            commit -q -m "Données $(date -u +%FT%TZ)"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
