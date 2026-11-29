@@ -232,7 +232,7 @@ const JF = (() => {
       lanes.forEach(lane => {
         const h = unit * (lane.weight || 1), y = top + h / 2;
         top += h;
-        if (lane.groups) { drawGroups(ctx, x, a, lane.groups(), y, true, 28); return; }
+        if (lane.groups) { drawGroups(ctx, x, a, lane.groups(), y, true, 19); return; }
         for (let t = Math.ceil(x.min / H) * H; t <= x.max; t += H) {
           if (localHour(t) % step) continue;
           const r = nearest(lane.rows, t, lane.tolMs);
@@ -304,12 +304,7 @@ const JF = (() => {
       const x0 = Math.max(a.left, x.getPixelForValue(g.t0)), x1 = Math.min(a.right, x.getPixelForValue(g.t1));
       const mid = x.getPixelForValue((g.t0 + g.t1) / 2);
       if (x1 < a.left || x0 > a.right) continue;
-      ctx.save();
-      ctx.strokeStyle = css('--line'); ctx.lineWidth = 2;
-      const lineY = y + (thin ? size / 2 + 12 : size / 2 + 1);
-      ctx.beginPath(); ctx.moveTo(x0 + 1, lineY); ctx.lineTo(x1 - 1, lineY); ctx.stroke();
-      ctx.restore();
-      if (mid < a.left || mid > a.right || mid - lastMid < size + (thin ? 20 : 2)) continue;   // pas de chevauchement
+      if (mid < a.left || mid > a.right || mid - lastMid < size) continue;   // pas de chevauchement
       lastMid = mid;
       if (thin && g.models.length) {
         ctx.save();
@@ -317,7 +312,7 @@ const JF = (() => {
         ctx.rect(mid - size * 2, y - size * 2, size * 4, size * 4);
         arrowPath(ctx, mid, y, g.dir, size);
         ctx.clip('evenodd');                 // tout sauf l'intérieur de la grande flèche
-        for (const m of g.models) drawThinArrow(ctx, mid, y, m.dir, size / 2 + 10, m.color);
+        for (const m of g.models) drawThinArrow(ctx, mid, y, m.dir, size / 2 + 6, m.color);
         ctx.restore();
       }
       drawArrow(ctx, mid, y, g.dir, size, g.color);
