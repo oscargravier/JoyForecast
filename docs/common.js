@@ -304,7 +304,13 @@ const JF = (() => {
       const x0 = Math.max(a.left, x.getPixelForValue(g.t0)), x1 = Math.min(a.right, x.getPixelForValue(g.t1));
       const mid = x.getPixelForValue((g.t0 + g.t1) / 2);
       if (x1 < a.left || x0 > a.right) continue;
-      if (mid < a.left || mid > a.right || mid - lastMid < size) continue;   // pas de chevauchement
+      if (!thin) {                           // trait gris sous toute la durée de la période
+        ctx.save();
+        ctx.strokeStyle = css('--line'); ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x0 + 1, y + size / 2 + 1); ctx.lineTo(x1 - 1, y + size / 2 + 1); ctx.stroke();
+        ctx.restore();
+      }
+      if (mid < a.left || mid > a.right || mid - lastMid < size + (thin ? 0 : 2)) continue;   // pas de chevauchement
       lastMid = mid;
       if (thin && g.models.length) {
         ctx.save();

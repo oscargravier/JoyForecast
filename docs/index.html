@@ -32,7 +32,7 @@ const KIND = {
   wind: {
     title: L('Vent', 'Wind'), circular: [3],
     charts: [
-      { title: L('Force', 'Strength'), unit: L('nœuds · flèches : direction principale, 4 par jour', 'knots · arrows: main direction, 4 a day'),
+      { title: L('Force', 'Strength'), unit: L('nœuds · flèches : direction principale', 'knots · arrows: main direction'),
         idx: 1, beginAtZero: true, topDir: 3,
         extra: { idx: 2, label: L('rafales', 'gusts'), fill: true }, obsExtra: { idx: 2, label: L('rafales', 'gusts') } },
       { title: 'Direction', unit: L('où va le vent, 4 fois par jour ; noir : direction majoritaire, traits : chaque modèle', 'where the wind is going, 4 times a day; black: majority direction, strokes: each model'),
@@ -43,7 +43,7 @@ const KIND = {
   wave: {
     title: L('Houle', 'Swell'), circular: [3, 6],
     charts: [
-      { title: L('Hauteur significative', 'Significant height'), unit: L('m · flèches : direction principale, 4 par jour', 'm · arrows: main direction, 4 a day'),
+      { title: L('Hauteur significative', 'Significant height'), unit: L('m · flèches : direction principale', 'm · arrows: main direction'),
         idx: 1, beginAtZero: true, topDir: 3, extra: { idx: 4, label: L('houle primaire', 'primary swell') } },
       { title: L('Période de pic', 'Peak period'), unit: 's', idx: 2, extra: { idx: 5, label: L('houle primaire', 'primary swell') } },
       { title: 'Direction', unit: L('où va la houle, 4 fois par jour ; noir : direction majoritaire, traits : chaque modèle', 'where the swell is going, 4 times a day; black: majority direction, strokes: each model'),
@@ -175,7 +175,7 @@ function renderPanel(root, panel) {
                      JF.stickyYAxis(canvas.closest('.xinner').querySelector('.yaxis'))];
     if (spec.dir) plugins.unshift(JF.arrowsPlugin(() => lanes));
     const top = spec.topDir && panel.obs;      // pas en comparaison de spots : une flèche par spot serait illisible
-    if (!spec.dir) plugins.unshift(JF.topBandPlugin(top ? topDirGroups(panel, spec, end) : null));
+    if (!spec.dir) plugins.unshift(JF.topBandPlugin(top ? stableDirGroups(panel, spec, end) : null));
     const ds = datasets(panel, spec);
     if (!spec.dir) canvas.closest('.xscroll').previousElementSibling.innerHTML = JF.legendHtml(ds);
     const options = JF.baseOptions(JF.timeAxis(state.now, end), y, false);
@@ -203,6 +203,24 @@ const circMean = dirs => {
 // Direction moyenne (circulaire) des relevés à ±`tolMs` de l'heure t : lisse les sautes de 10 min.
 function hourDir(rows, t, idx, tolMs) {
   return circMean(rows.filter(r => Math.abs(r[0] * 1000 - t) <= tolMs).map(r => r[idx]));
+}
+
+// Flèches au-dessus des graphes Force et Hauteur : une par période où la direction principale reste
+// à ±22,5° près (un secteur de la rose des vents), au milieu de la période. Passé : relevés lissés
+// à l'heure ; ensuite : direction majoritaire des modèles (ou le modèle choisi).
+const DIR_TOLERANCE = 22.5;
+function stableDirGroups(panel, spec, end) {
+  const series = panel.series(selection(panel)), idx = spec.topDir, now = state.now, black = JF.css('--text-primary');
+  const modelDir = t => JF.consensusDir(series.map(s => JF.nearest(s.rows, t, 91 * 60e3)?.[idx]));
+  const [start] = JF.windowRange(now), first = Math.ceil(start / JF.H) * JF.H;
+  const past = [], future = [];
+  for (let t = first; t <= end; t += JF.H) {
+    if (t <= now) past.push([t, hourDir(panel.obs.rows, t, idx, 30 * 60e3)]);
+    else future.push([t, modelDir(t)]);
+  }
+  const groups = [...JF.directionGroups(past, DIR_TOLERANCE), ...JF.directionGroups(future, DIR_TOLERANCE)]
+    .map(g => ({ ...g, color: black, models: [] }));
+  return () => groups;
 }
 
 function topDirGroups(panel, spec, end) {
