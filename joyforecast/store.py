@@ -19,12 +19,21 @@ CREATE TABLE IF NOT EXISTS wave_forecast (
     point TEXT, model TEXT, valid INTEGER, issued INTEGER,
     hs REAL, tp REAL, dir REAL, swell_hs REAL, swell_tp REAL, swell_dir REAL,
     PRIMARY KEY (point, model, valid, issued)) WITHOUT ROWID;
+-- Heures passées renvoyées par Open-Meteo (past_days) : seulement pour l'affichage, jamais notées.
+CREATE TABLE IF NOT EXISTS wind_hindcast (
+    point TEXT, model TEXT, valid INTEGER, speed REAL, gust REAL, dir REAL,
+    PRIMARY KEY (point, model, valid)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS wave_hindcast (
+    point TEXT, model TEXT, valid INTEGER,
+    hs REAL, tp REAL, dir REAL, swell_hs REAL, swell_tp REAL, swell_dir REAL,
+    PRIMARY KEY (point, model, valid)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS fetches (
     kind TEXT, model TEXT, issued INTEGER,
     PRIMARY KEY (kind, model, issued)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 TIME_COLUMNS = {"wind_obs": "ts", "wave_obs": "ts", "wind_forecast": "valid", "wave_forecast": "valid",
+                "wind_hindcast": "valid", "wave_hindcast": "valid",
                 "fetches": "issued"}
 
 
@@ -51,13 +60,25 @@ WHERE point = :point AND valid BETWEEN :since AND :until
 
 
 def latest_forecasts(db, kind, point, since, until):
-    """{modèle: [[heure, valeurs…], …]} avec, pour chaque heure, la dernière prévision émise avant."""
-    out = {m: [] for m in KINDS[kind]["models"]}
+    """{modèle: [[heure, valeurs…], …]} avec, pour chaque heure, la dernière prévision émise avant.
+    Les heures passées sans prévision archivée (premiers jours) sont prises dans `{kind}_hindcast`."""
+    out = {m: {} for m in KINDS[kind]["models"]}
     for model, valid, *values in db.execute(
-            in_effect_sql(kind) + " ORDER BY valid",
-            {"point": point, "since": since, "until": until, "lead": 0}):
-        out.setdefault(model, []).append([valid, *values])
-    return out
+            in_effect_sql(kind), {"point": point, "since": since, "until": until, "lead": 0}):
+        out.setdefault(model, {})[valid] = [valid, *values]
+    cols = ", ".join(KINDS[kind]["cols"])
+    for model, valid, *values in db.execute(
+            f"SELECT model, valid, {cols} FROM {kind}_hindcast WHERE point = ? AND valid BETWEEN ? AND ?",
+            (point, since, until)):
+        out.setdefault(model, {}).setdefault(valid, [valid, *values])
+    return {m: [rows[v] for v in sorted(rows)] for m, rows in out.items()}
+
+
+def store_hindcast(db, kind, rows):
+    """Heures passées (point, modèle, heure, valeurs…) : la première valeur reçue est gardée."""
+    if rows:
+        marks = ",".join("?" * (3 + len(KINDS[kind]["cols"])))
+        db.executemany(f"INSERT OR IGNORE INTO {kind}_hindcast VALUES ({marks})", rows)
 
 
 def store_forecasts(db, kind, rows, now):

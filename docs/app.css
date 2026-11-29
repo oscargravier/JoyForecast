@@ -57,8 +57,13 @@ select {
 .big { font-size: 34px; font-weight: 650; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .big small { font-size: 15px; font-weight: 500; color: var(--text-secondary); }
 .now-row svg { width: 40px; height: 40px; flex: none; }
-.chart { position: relative; height: 260px; touch-action: pan-y; }
-.chart.sm { height: 160px; }
+.xscroll { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.xinner { position: relative; height: 260px; }
+.xinner .plot { position: absolute; inset: 0; }
+.xinner .yaxis { position: sticky; left: 0; z-index: 1; display: block; pointer-events: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; margin-bottom: 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.legend .lg { width: 14px; display: inline-block; }
 .chart-title { margin: 12px 0 4px; font-size: 14px; font-weight: 550; }
 .readout { min-height: 40px; margin-top: 8px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 .readout span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }

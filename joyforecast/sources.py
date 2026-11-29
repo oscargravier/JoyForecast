@@ -21,6 +21,7 @@ BUOY_URL = ("https://thredds.aodn.org.au/thredds/dodsC/Department_of_Planning_an
             "{buoy}/{year}/MHL_{year}{month:02d}01_{buoy}_RT_WAVE-PARAMETERS_monthly.nc.ascii"
             "?TIME,WHTH,WPPE,WPDI,WMXH,WAVE_quality_control")
 FORECAST_DAYS = 8
+PAST_DAYS = 2          # heures passées, pour remplir les graphes tant que l'archive est vide
 IMOS_EPOCH = calendar.timegm((1950, 1, 1, 0, 0, 0))   # TIME des bouées : jours depuis 1950-01-01 UTC
 COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
            "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
@@ -58,7 +59,7 @@ class Source:
         spec = KINDS[kind]
         params = {"latitude": ",".join(str(lat) for lat, _ in coords),
                   "longitude": ",".join(str(lon) for _, lon in coords),
-                  "models": model, "timeformat": "unixtime", "forecast_days": FORECAST_DAYS,
+                  "models": model, "timeformat": "unixtime", "forecast_days": FORECAST_DAYS, "past_days": PAST_DAYS,
                   **spec["params"]}
         fixture = f"{kind}_{model}.json"
         variables = spec["vars"]

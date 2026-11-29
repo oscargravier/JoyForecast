@@ -33,7 +33,7 @@ const KIND = {
     charts: [
       { title: 'Force', unit: 'nœuds', idx: 1, beginAtZero: true,
         extra: { idx: 2, label: 'rafales', fill: true }, obsExtra: { idx: 2, label: 'rafales' } },
-      { title: 'Direction', unit: "d'où vient le vent", idx: 3, dir: true },
+      { title: 'Direction', unit: 'la flèche pointe où va le vent', idx: 3, dir: true },
     ],
     fmt: r => `${JF.fix(r[1], 0)} / ${JF.fix(r[2], 0)} kt ${JF.compass(r[3])}`,
   },
@@ -42,14 +42,14 @@ const KIND = {
     charts: [
       { title: 'Hauteur significative', unit: 'm', idx: 1, beginAtZero: true, extra: { idx: 4, label: 'houle primaire' } },
       { title: 'Période de pic', unit: 's', idx: 2, extra: { idx: 5, label: 'houle primaire' } },
-      { title: 'Direction', unit: "d'où vient la houle", idx: 3, dir: true },
+      { title: 'Direction', unit: 'la flèche pointe où va la houle', idx: 3, dir: true },
     ],
     fmt: r => `${JF.fix(r[1], 1)} m · ${JF.fix(r[2], 0)} s ${JF.compass(r[3])}`,
   },
 };
 
 const state = {
-  data: null, now: Date.now(), hover: null,
+  data: null, now: Date.now(), hover: null, scrollX: 0, syncing: false,
   mode: JF.store.get('mode', 'wind'),
   spot: {},                                  // choix de la session ; à l'ouverture : spot d'accueil
   sel: JF.store.get('sel', {}),              // sélection de modèle, par panneau
@@ -103,8 +103,8 @@ function selection(panel) {
 
 function datasets(panel, spec) {
   const sel = selection(panel), text = JF.css('--text-primary'), sub = JF.css('--text-secondary'), ds = [];
+  if (spec.dir) return ds;                    // les flèches sont dessinées par arrowLanes()
   for (const s of panel.series(sel)) {
-    if (spec.dir) { ds.push({ label: s.label, data: JF.points(s.rows, spec.idx), backgroundColor: s.color, pointRadius: 2.5, showLine: false }); continue; }
     ds.push(JF.line(s.label, s.color, JF.points(s.rows, spec.idx)));
     if (panel.extra(sel) && spec.extra) {
       ds.push(JF.line(`${s.label} ${spec.extra.label}`, s.color, JF.points(s.rows, spec.extra.idx),
@@ -113,13 +113,18 @@ function datasets(panel, spec) {
   }
   if (panel.obs) {
     const rows = panel.obs.rows;
-    if (spec.dir) ds.push({ label: panel.obs.label, data: JF.points(rows, spec.idx), backgroundColor: text, pointRadius: 2, showLine: false });
-    else {
-      ds.push(JF.line(panel.obs.label, text, JF.points(rows, spec.idx), { width: 2.5 }));
-      if (spec.obsExtra) ds.push(JF.line(`${panel.obs.label} ${spec.obsExtra.label}`, sub, JF.points(rows, spec.obsExtra.idx), { dash: [2, 3], width: 1.5 }));
-    }
+    ds.push(JF.line(panel.obs.label, text, JF.points(rows, spec.idx), { width: 2.5 }));
+    if (spec.obsExtra) ds.push(JF.line(`${panel.obs.label} ${spec.obsExtra.label}`, sub, JF.points(rows, spec.obsExtra.idx), { dash: [2, 3], width: 1.5 }));
   }
   return ds;
+}
+
+// Une ligne de flèches par série affichée, puis les relevés (en noir), dans l'ordre de la légende.
+function arrowLanes(panel, spec) {
+  const lanes = panel.series(selection(panel)).map(s => ({ color: s.color, rows: s.rows, idx: spec.idx, tolMs: 91 * 60e3 }));
+  if (panel.obs) lanes.push({ color: JF.css('--text-primary'), rows: panel.obs.rows, idx: spec.idx,
+                              tolMs: (panel.kind === 'wave' ? 40 : 20) * 60e3 });
+  return lanes;
 }
 
 function renderPanel(root, panel) {
@@ -128,23 +133,54 @@ function renderPanel(root, panel) {
   const specs = KIND[panel.kind].charts;
   card.innerHTML = `<h2>${JF.esc(panel.title)} <span class="muted">· ${JF.esc(panel.subtitle)}</span></h2><nav class="chips"></nav>` +
     specs.map((c, i) => `<div class="chart-title">${c.title} <span class="muted">(${c.unit})</span></div>
-      <div class="chart ${c.dir ? 'sm' : ''}"><canvas data-i="${i}" aria-label="${JF.esc(panel.title)} : ${JF.esc(c.title)}"></canvas></div>`).join('') +
+      ${c.dir ? '' : '<div class="legend"></div>'}
+      <div class="xscroll"><div class="xinner" ${c.dir ? `style="height:${arrowLanes(panel, c).length * JF.ARROW_ROW_PX + 26}px"` : ''}>
+        <canvas class="yaxis"></canvas>
+        <div class="plot"><canvas data-i="${i}" aria-label="${JF.esc(panel.title)} : ${JF.esc(c.title)}"></canvas></div></div></div>`).join('') +
     `<div class="readout"></div>`;
   root.append(card);
+  // La fenêtre habituelle (48 h passées → ce soir ou demain soir) remplit la largeur de l'écran ;
+  // le reste, jusqu'à 7 jours, est à droite et se découvre en faisant glisser le graphe.
+  const [winStart, winEnd] = JF.windowRange(state.now), end = horizonEnd(panel, winEnd);
+  const visible = card.querySelector('.xscroll').clientWidth;
+  const width = Math.round(JF.Y_AXIS_PX + (visible - JF.Y_AXIS_PX) * (end - winStart) / (winEnd - winStart));
+  card.querySelectorAll('.xinner').forEach(el => { el.style.width = `${width}px`; });
   panel.readout = card.querySelector('.readout');
   JF.chips(card.querySelector('nav'), panel.options, selection(panel), id => {
     state.sel[panel.key] = id; JF.store.set('sel', state.sel); render();
   });
-  card.querySelectorAll('canvas').forEach(canvas => {
+  card.querySelectorAll('canvas[data-i]').forEach(canvas => {
     const spec = specs[+canvas.dataset.i];
-    const y = spec.dir ? JF.dirAxis()
-      : { beginAtZero: !!spec.beginAtZero, grace: '5%', grid: { color: JF.css('--line') }, ticks: { color: JF.css('--text-secondary') } };
-    const chart = new Chart(canvas, { type: spec.dir ? 'scatter' : 'line', data: { datasets: datasets(panel, spec) },
-      options: JF.baseOptions(JF.timeAxis(state.now), y, !spec.dir), plugins: [JF.markers(() => state)] });
+    const lanes = spec.dir ? arrowLanes(panel, spec) : null;
+    const y = spec.dir ? JF.arrowAxis(lanes.length)
+      : { beginAtZero: !!spec.beginAtZero, grace: '5%', afterFit: s => { s.width = JF.Y_AXIS_PX; },
+          grid: { color: JF.css('--line') }, ticks: { color: JF.css('--text-secondary') } };
+    const plugins = [JF.markers(() => state), JF.stickyYAxis(canvas.closest('.xinner').querySelector('.yaxis'))];
+    if (spec.dir) plugins.unshift(JF.arrowsPlugin(() => lanes));
+    const ds = datasets(panel, spec);
+    if (!spec.dir) canvas.closest('.xscroll').previousElementSibling.innerHTML = JF.legendHtml(ds);
+    const chart = new Chart(canvas, { type: spec.dir ? 'scatter' : 'line', data: { datasets: ds },
+      options: JF.baseOptions(JF.timeAxis(state.now, end), y, false), plugins });
     for (const ev of ['pointermove', 'pointerdown']) canvas.addEventListener(ev, e => onPointer(e, chart));
     charts.push(chart);
   });
+  card.querySelectorAll('.xscroll').forEach(el => { el.scrollLeft = state.scrollX; el.addEventListener('scroll', onScroll); });
   panels.push(panel);
+}
+
+// Dernière heure prévue par les séries du panneau, au plus 7 jours après maintenant.
+function horizonEnd(panel, winEnd) {
+  const last = Math.max(0, ...panel.series(selection(panel)).map(s => (s.rows.at(-1)?.[0] ?? 0) * 1000));
+  return Math.max(winEnd, Math.min(Math.ceil(last / JF.H) * JF.H, state.now + 7 * 24 * JF.H));
+}
+
+// Tous les graphes de la page défilent ensemble.
+function onScroll(e) {
+  if (state.syncing) return;
+  state.scrollX = e.target.scrollLeft;
+  state.syncing = true;
+  document.querySelectorAll('.xscroll').forEach(el => { if (el !== e.target) el.scrollLeft = state.scrollX; });
+  requestAnimationFrame(() => { state.syncing = false; });
 }
 
 // --- Cartes --------------------------------------------------------------------------------
@@ -223,7 +259,7 @@ function render() {
   seg.replaceChildren(...JF.MODES.map(m => {
     const b = document.createElement('button');
     b.type = 'button'; b.textContent = m.label; b.setAttribute('aria-pressed', String(m.id === state.mode));
-    b.onclick = () => { state.mode = m.id; JF.store.set('mode', m.id); state.hover = null; render(); };
+    b.onclick = () => { state.mode = m.id; JF.store.set('mode', m.id); state.hover = null; state.scrollX = 0; render(); };
     return b;
   }));
   JF.select(document.getElementById('spot'), [
@@ -256,7 +292,7 @@ function render() {
 
 function renderReadouts() {
   for (const p of panels) {
-    if (state.hover == null) { p.readout.textContent = 'Touche un graphe pour lire les valeurs.'; continue; }
+    if (state.hover == null) { p.readout.textContent = 'Touche un graphe pour lire les valeurs. Fais-le glisser vers la gauche pour voir jusqu\'à 7 jours.'; continue; }
     const parts = [`<span><b>${JF.fmt.time.format(state.hover)}</b></span>`];
     const fmtRow = KIND[p.kind].fmt;
     if (p.obs) {
@@ -280,6 +316,13 @@ function onPointer(e, chart) {
 }
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => state.data && render());
+let resizeTimer;
+let lastWidth = innerWidth;   // sur téléphone, la barre d'adresse déclenche aussi « resize » : on ignore
+addEventListener('resize', () => {
+  if (innerWidth === lastWidth) return;
+  lastWidth = innerWidth;
+  clearTimeout(resizeTimer); resizeTimer = setTimeout(() => state.data && render(), 200);
+});
 JF.start(data => {
   state.data = data;
   if (!JF.MODES.some(m => m.id === state.mode) || !JF.spotsOf(data, state.mode).length) state.mode = 'wind';

@@ -21,6 +21,7 @@ from joyforecast.sources import Source, parse_bom, parse_buoy, parse_hourly, par
 
 MAX_DB_MB = 150            # base brute ; ~25-35 Mo compressée, loin de la limite GitHub de 100 Mo
 HORIZON_H = max(SCORING["leads_h"]) + 2    # la plus longue échéance notée doit être archivée
+PAST_H = 48               # heures passées gardées pour l'affichage (voir store_hindcast)
 DENSE_HORIZON_H = 50       # au-delà, on n'archive qu'une heure sur trois (en UTC)
 FORECAST_EVERY_S = 25 * 60     # « toutes les 30 min », avec de la marge pour le retard des tâches GitHub
 SCORES_EVERY_S = 55 * 60
@@ -77,10 +78,14 @@ def forecasts(db, src, kind, now, status):
             answers = src.open_meteo(kind, model, list(points.values()))
             rows = [row for point, answer in zip(points, answers)
                     for row in parse_hourly(answer["hourly"], point, model, kind, now, keep)]
+            past = [row[:3] + row[4:] for point, answer in zip(points, answers)
+                    for row in parse_hourly(answer["hourly"], point, model, kind, now,
+                                            lambda valid: -PAST_H * 3600 <= valid - now <= 0)]
         except Exception as exc:
             status["errors"].append(f"prévision {kind} {model} : {exc}")
             continue
         new += store.store_forecasts(db, kind, rows, now)
+        store.store_hindcast(db, kind, past)
         store.log_fetch(db, kind, model, now)
     return new
 

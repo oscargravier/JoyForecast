@@ -168,3 +168,15 @@ def test_collect_keeps_going_when_scoring_fails(tmp_path, fixtures, monkeypatch)
     data = json.loads(out.read_text())
     assert any("boum" in e for e in data["status"]["errors"])
     assert data["scores"]["notes"] == {}
+
+
+def test_hindcast_fills_past_hours_for_display_only(tmp_path):
+    """Les heures passées d'Open-Meteo remplissent les graphes, sans remplacer une vraie prévision."""
+    db = store.connect(tmp_path / "w.db")
+    store.store_hindcast(db, "wind", [("kyeemagh", "gfs_seamless", NOW - 7200, 20.0, 25.0, 90.0),
+                                      ("kyeemagh", "gfs_seamless", NOW - 3600, 20.0, 25.0, 90.0)])
+    store.store_forecasts(db, "wind", [("kyeemagh", "gfs_seamless", NOW - 3600, NOW - 7200, 12.0, 15.0, 80.0)], NOW - 7200)
+    store.store_hindcast(db, "wind", [("kyeemagh", "gfs_seamless", NOW - 7200, 30.0, 35.0, 90.0)])
+    rows = store.latest_forecasts(db, "wind", "kyeemagh", NOW - 86400, NOW)["gfs_seamless"]
+    assert rows == [[NOW - 7200, 20.0, 25.0, 90.0], [NOW - 3600, 12.0, 15.0, 80.0]]
+    assert db.execute("SELECT COUNT(*) FROM wind_forecast").fetchone()[0] == 1   # la notation ne lit que celle-ci

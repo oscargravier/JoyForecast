@@ -118,8 +118,9 @@ const JF = (() => {
     return [now - 48 * H, end];
   }
 
-  function timeAxis(now) {
-    const [min, max] = windowRange(now);
+  // `end` : fin de l'axe quand le graphe défile au-delà de la fenêtre visible (jusqu'à 7 jours).
+  function timeAxis(now, end) {
+    const [min, winEnd] = windowRange(now), max = end ?? winEnd;
     return {
       type: 'linear', min, max,
       afterBuildTicks(axis) {
@@ -163,8 +164,66 @@ const JF = (() => {
              spanGaps: o.spanGaps || false, fill: o.fill || false };
   }
 
-  const dirAxis = () => ({ min: 0, max: 360, grid: { color: css('--line') },
-    ticks: { stepSize: 90, color: css('--text-secondary'), callback: v => ({ 0: 'N', 90: 'E', 180: 'S', 270: 'O', 360: 'N' })[v] } });
+  // Largeur fixe de l'axe vertical : les graphes d'un même panneau gardent ainsi le même axe du temps.
+  const Y_AXIS_PX = 40;
+
+  // Flèche qui part d'où vient le vent (ou la houle) et pointe là où il va.
+  function drawArrow(ctx, x, y, dir, size, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((dir + 180) * Math.PI / 180);
+    ctx.scale(size / 20, size / 20);
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(6, 6); ctx.lineTo(0, 3); ctx.lineTo(-6, 6); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  // Bande de flèches de direction : une ligne par série, une flèche toutes les 1, 3 ou 6 h selon la
+  // place. lanes : [{ color, rows, idx, tolMs }] ; la valeur prise est la plus proche de l'heure.
+  const ARROW_ROW_PX = 18;
+  const arrowsPlugin = getLanes => ({
+    id: 'arrows',
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea: a, scales: { x } } = chart, lanes = getLanes();
+      if (!lanes.length) return;
+      const pxPerH = x.getPixelForValue(x.min + H) - x.getPixelForValue(x.min);
+      const step = [1, 2, 3, 6, 12].find(s => s * pxPerH >= 13) || 12;
+      const rowH = (a.bottom - a.top) / lanes.length, size = Math.min(15, rowH - 2, step * pxPerH - 1);
+      lanes.forEach((lane, i) => {
+        const y = a.top + rowH * (i + 0.5);
+        for (let t = Math.ceil(x.min / H) * H; t <= x.max; t += H) {
+          if (localHour(t) % step) continue;
+          const r = nearest(lane.rows, t, lane.tolMs);
+          if (r && r[lane.idx] != null) drawArrow(ctx, x.getPixelForValue(t), y, r[lane.idx], size, lane.color);
+        }
+      });
+    },
+  });
+
+  const arrowAxis = n => ({ min: 0, max: n, afterFit: s => { s.width = Y_AXIS_PX; },
+    grid: { display: false }, ticks: { display: false } });
+
+  // Le graphe défile à l'horizontale : on recopie son axe vertical dans un petit canvas collé à
+  // gauche (position: sticky), pour garder l'échelle sous les yeux.
+  const stickyYAxis = overlay => ({
+    id: 'stickyYAxis',
+    afterDraw(chart) {
+      const w = Math.ceil(chart.chartArea.left), h = chart.height, dpr = chart.currentDevicePixelRatio || 1;
+      if (overlay.width !== Math.round(w * dpr) || overlay.height !== Math.round(h * dpr)) {
+        overlay.width = Math.round(w * dpr); overlay.height = Math.round(h * dpr);
+        overlay.style.width = `${w}px`; overlay.style.height = `${h}px`;
+      }
+      const o = overlay.getContext('2d');
+      o.fillStyle = css('--surface');
+      o.fillRect(0, 0, overlay.width, overlay.height);
+      const ph = Math.round(chart.chartArea.bottom * dpr) + 2;   // sans les dates de l'axe du temps
+      o.drawImage(chart.canvas, 0, 0, overlay.width, ph, 0, 0, overlay.width, ph);
+    },
+  });
+
+  // Légende en HTML, au-dessus du graphe : elle ne défile pas avec lui.
+  const legendHtml = datasets => datasets.map(d => `<span><i class="lg" style="border-top:${d.borderWidth > 1.5 ? 2 : 1.5}px ` +
+    `${d.borderDash?.length ? 'dashed' : 'solid'} ${d.borderColor}"></i>${esc(d.label)}</span>`).join('');
 
   function baseOptions(x, y, legend = true) {
     return {
@@ -261,6 +320,6 @@ const JF = (() => {
   }
 
   return { H, MODES, fmt, localHour, css, esc, compass, fix, int, slot, store, start, modelsOf, spotsOf, homeSpot,
-           chips, select, timeAxis, markers, withAlpha, points, line, dirAxis, baseOptions, nearest, meanSeries,
+           chips, select, windowRange, timeAxis, markers, stickyYAxis, legendHtml, withAlpha, points, line, Y_AXIS_PX, ARROW_ROW_PX, arrowsPlugin, arrowAxis, baseOptions, nearest, meanSeries,
            notesTable, rulesText, footer };
 })();

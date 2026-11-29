@@ -3,7 +3,7 @@ from config import BUOYS, SCORING, SPOTS, WAVE_MODELS, WIND_MODELS, WIND_STATION
 from .store import last_fetches, latest_forecasts
 
 PAST_WINDOW_H = 48        # historique affiché sur les graphes
-FUTURE_WINDOW_H = 36      # les graphes vont au plus jusqu'à minuit le lendemain (heure de Sydney)
+FUTURE_WINDOW_H = 7 * 24  # les graphes défilent vers la droite jusqu'à 7 jours
 
 # Notes vides, tant qu'aucune notation n'a abouti (premier lancement).
 NO_SCORES = {"computed": None, "lead_h": SCORING["note_lead_h"], "leads_h": list(SCORING["leads_h"]),
