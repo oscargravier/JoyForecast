@@ -91,4 +91,4 @@ footer { margin-top: 4px; }
 .tip span { display: inline-flex; align-items: center; gap: 5px; }
 .tip b { color: var(--text-primary); }
 .tip[hidden] { display: none; }
-.tip .dir { width: 14px; height: 14px; fill: var(--text-primary); }
+.tip .dir { width: 24px; height: 24px; flex: none; margin: -4px 0 -4px 2px; fill: var(--text-primary); }
