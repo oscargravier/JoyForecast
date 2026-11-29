@@ -32,20 +32,20 @@ const KIND = {
   wind: {
     title: L('Vent', 'Wind'), circular: [3],
     charts: [
-      { title: L('Force', 'Strength'), unit: L('nœuds · flèches : direction, noire = moyenne, fines = modèles', 'knots · arrows: direction, black = average, thin = models'),
+      { title: L('Force', 'Strength'), unit: L('nœuds · flèches : direction principale', 'knots · arrows: main direction'),
         idx: 1, beginAtZero: true, topDir: 3,
         extra: { idx: 2, label: L('rafales', 'gusts'), fill: true }, obsExtra: { idx: 2, label: L('rafales', 'gusts') } },
-      { title: 'Direction', unit: L('la flèche pointe où va le vent', 'arrows point where the wind is going'), idx: 3, dir: true },
+      { title: 'Direction', unit: L('la flèche pointe où va le vent ; en haut, en noir : direction principale et traits fins des modèles', 'arrows point where the wind is going; top row: main direction in black, thin strokes for each model'), idx: 3, dir: true },
     ],
     fmt: r => `${JF.fix(r[1], 0)} / ${JF.fix(r[2], 0)} kt ${JF.compass(r[3])}`,
   },
   wave: {
     title: L('Houle', 'Swell'), circular: [3, 6],
     charts: [
-      { title: L('Hauteur significative', 'Significant height'), unit: L('m · flèches : direction, noire = moyenne, fines = modèles', 'm · arrows: direction, black = average, thin = models'),
+      { title: L('Hauteur significative', 'Significant height'), unit: L('m · flèches : direction principale', 'm · arrows: main direction'),
         idx: 1, beginAtZero: true, topDir: 3, extra: { idx: 4, label: L('houle primaire', 'primary swell') } },
       { title: L('Période de pic', 'Peak period'), unit: 's', idx: 2, extra: { idx: 5, label: L('houle primaire', 'primary swell') } },
-      { title: 'Direction', unit: L('la flèche pointe où va la houle', 'arrows point where the swell is going'), idx: 3, dir: true },
+      { title: 'Direction', unit: L('la flèche pointe où va la houle ; en haut, en noir : direction principale et traits fins des modèles', 'arrows point where the swell is going; top row: main direction in black, thin strokes for each model'), idx: 3, dir: true },
     ],
     fmt: r => `${JF.fix(r[1], 1)} m · ${JF.fix(r[2], 0)} s ${JF.compass(r[3])}`,
   },
@@ -125,8 +125,12 @@ function datasets(panel, spec) {
 }
 
 // Une ligne de flèches par série affichée, puis les relevés (en noir), dans l'ordre de la légende.
-function arrowLanes(panel, spec) {
+function arrowLanes(panel, spec, end) {
   const lanes = panel.series(selection(panel)).map(s => ({ color: s.color, rows: s.rows, idx: spec.idx, tolMs: 91 * 60e3 }));
+  if (panel.obs) {                     // en tête : la direction principale, avec celle de chaque modèle
+    const groups = end ? topDirGroups(panel, { ...spec, topDir: spec.idx }, end) : () => [];
+    lanes.unshift({ groups, weight: 1.8 });
+  }
   if (panel.obs) lanes.push({ color: JF.css('--text-primary'), rows: panel.obs.rows, idx: spec.idx,
                               tolMs: (panel.kind === 'wave' ? 40 : 20) * 60e3 });
   return lanes;
@@ -139,7 +143,7 @@ function renderPanel(root, panel) {
   card.innerHTML = `<h2>${JF.esc(panel.title)} <span class="muted">· ${JF.esc(panel.subtitle)}</span></h2><nav class="chips"></nav>` +
     specs.map((c, i) => `<div class="chart-title">${c.title} <span class="muted">(${c.unit})</span></div>
       ${c.dir ? '' : '<div class="legend"></div>'}
-      <div class="xscroll"><div class="xinner" ${c.dir ? `style="height:${arrowLanes(panel, c).length * JF.ARROW_ROW_PX + 26}px"` : ''}>
+      <div class="xscroll"><div class="xinner" ${c.dir ? `style="height:${Math.round(arrowLanes(panel, c).reduce((n, l) => n + (l.weight || 1), 0) * JF.ARROW_ROW_PX) + 26}px"` : ''}>
         <canvas class="yaxis"></canvas>
         <div class="plot"><canvas data-i="${i}" aria-label="${JF.esc(panel.title)} : ${JF.esc(c.title)}"></canvas></div></div></div>`).join('') +
     `<div class="readout"></div>`;
@@ -156,7 +160,7 @@ function renderPanel(root, panel) {
   });
   card.querySelectorAll('canvas[data-i]').forEach(canvas => {
     const spec = specs[+canvas.dataset.i];
-    const lanes = spec.dir ? arrowLanes(panel, spec) : null;
+    const lanes = spec.dir ? arrowLanes(panel, spec, end) : null;
     const y = spec.dir ? JF.arrowAxis(lanes.length)
       : { beginAtZero: !!spec.beginAtZero, grace: '5%', afterFit: s => { s.width = JF.Y_AXIS_PX; },
           grid: { color: JF.css('--line') }, ticks: { color: JF.css('--text-secondary') } };
@@ -179,8 +183,9 @@ function renderPanel(root, panel) {
 
 // Flèches au-dessus d'un graphe : on regroupe les heures où la direction reste à ±22,5° près
 // (un secteur de la rose des vents), et on pose une flèche noire au milieu de chaque groupe.
-// Passé : direction relevée ; ensuite : moyenne des modèles affichés (ou le modèle choisi).
-// Les traits fins de couleur donnent la direction de chaque modèle au milieu du groupe.
+// Passé : direction relevée ; ensuite : direction majoritaire des modèles affichés (les modèles en
+// désaccord avec la majorité sont écartés, voir JF.consensusDir), ou le modèle choisi.
+// Sur la bande Direction, des traits fins de couleur donnent en plus la direction de chaque modèle.
 const DIR_TOLERANCE = 22.5;
 
 // Direction moyenne (circulaire) des relevés à ±`tolMs` de l'heure t : lisse les sautes de 10 min.
@@ -193,14 +198,14 @@ function hourDir(rows, t, idx, tolMs) {
   return n ? (Math.atan2(s, c) * 180 / Math.PI + 360) % 360 : null;
 }
 function topDirGroups(panel, spec, end) {
-  const series = panel.series(selection(panel)), circ = KIND[panel.kind].circular;
-  const mean = series.length === 1 ? series[0].rows : JF.meanSeries(series.map(s => s.rows), circ);
+  const series = panel.series(selection(panel));
+  const modelDir = t => JF.consensusDir(series.map(s => JF.nearest(s.rows, t, 91 * 60e3)?.[spec.topDir]));
   const obsTol = (panel.kind === 'wave' ? 40 : 20) * 60e3, now = state.now, black = JF.css('--text-primary');
   const [start] = JF.windowRange(now), first = Math.ceil(start / JF.H) * JF.H;
   const past = [], future = [];
   for (let t = first; t <= end; t += JF.H) {
     if (t <= now) past.push([t, hourDir(panel.obs.rows, t, spec.topDir, Math.max(obsTol, 30 * 60e3))]);
-    else future.push([t, JF.nearest(mean, t, 91 * 60e3)?.[spec.topDir] ?? null]);
+    else future.push([t, modelDir(t)]);
   }
   const withModels = g => {
     const mid = (g.t0 + g.t1) / 2;

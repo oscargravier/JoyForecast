@@ -221,9 +221,13 @@ const JF = (() => {
       if (!lanes.length) return;
       const pxPerH = x.getPixelForValue(x.min + H) - x.getPixelForValue(x.min);
       const step = [1, 2, 3, 6, 12].find(s => s * pxPerH >= 13) || 12;
-      const rowH = (a.bottom - a.top) / lanes.length, size = Math.min(15, rowH - 2, step * pxPerH - 1);
-      lanes.forEach((lane, i) => {
-        const y = a.top + rowH * (i + 0.5);
+      const unit = (a.bottom - a.top) / lanes.reduce((n, l) => n + (l.weight || 1), 0);
+      const size = Math.min(15, unit - 2, step * pxPerH - 1);
+      let top = a.top;
+      lanes.forEach(lane => {
+        const h = unit * (lane.weight || 1), y = top + h / 2;
+        top += h;
+        if (lane.groups) { drawGroups(ctx, x, a, lane.groups(), y, true); return; }
         for (let t = Math.ceil(x.min / H) * H; t <= x.max; t += H) {
           if (localHour(t) % step) continue;
           const r = nearest(lane.rows, t, lane.tolMs);
@@ -285,27 +289,48 @@ const JF = (() => {
 
   // groups() → [{ t0, t1, dir, color, models: [{ dir, color }] }] : une flèche par période de
   // direction à peu près constante, au milieu de la période, avec un trait fin sous toute la période.
+  // Une flèche noire au milieu de chaque groupe, un trait gris sous toute sa durée ; avec `thin`,
+  // la direction de chaque modèle en traits fins de couleur posés sur la flèche noire.
+  function drawGroups(ctx, x, a, groups, y, thin) {
+    let lastMid = -Infinity;
+    for (const g of groups) {
+      const x0 = Math.max(a.left, x.getPixelForValue(g.t0)), x1 = Math.min(a.right, x.getPixelForValue(g.t1));
+      const mid = x.getPixelForValue((g.t0 + g.t1) / 2);
+      if (x1 < a.left || x0 > a.right) continue;
+      ctx.save();
+      ctx.strokeStyle = css('--line'); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x0 + 1, y + 12); ctx.lineTo(x1 - 1, y + 12); ctx.stroke();
+      ctx.restore();
+      if (mid < a.left || mid > a.right || mid - lastMid < 24) continue;   // pas de flèches qui se chevauchent
+      lastMid = mid;
+      drawArrow(ctx, mid, y, g.dir, 22, g.color);
+      if (thin) for (const m of g.models) drawThinArrow(ctx, mid, y, m.dir, 18, m.color);
+    }
+  }
+
+  // Direction « majoritaire » d'un ensemble de directions (°) : on garde le plus grand groupe de
+  // directions à moins de `tol` degrés les unes des autres, on écarte les modèles en désaccord,
+  // puis on fait la moyenne circulaire de ce groupe.
+  function consensusDir(dirs, tol = 45) {
+    dirs = dirs.filter(d => d != null);
+    if (!dirs.length) return null;
+    const diff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+    let best = [];
+    for (const d of dirs) {
+      const near = dirs.filter(e => diff(d, e) <= tol);
+      if (near.length > best.length) best = near;
+    }
+    const s = best.reduce((n, d) => n + Math.sin(d * Math.PI / 180), 0), c = best.reduce((n, d) => n + Math.cos(d * Math.PI / 180), 0);
+    return (Math.atan2(s, c) * 180 / Math.PI + 360) % 360;
+  }
+
   const topBandPlugin = (groups = null) => ({
     id: 'topBand',
     afterDatasetsDraw(chart) {
       const { ctx, chartArea: a, scales: { x } } = chart;
       const dayY = a.top - DAY_BAND_PX / 2 - 1;
       ctx.save();
-      if (groups) {
-        const y = a.top - DAY_BAND_PX - ARROW_BAND_PX / 2;
-        let lastMid = -Infinity;
-        for (const g of groups()) {
-          const x0 = Math.max(a.left, x.getPixelForValue(g.t0)), x1 = Math.min(a.right, x.getPixelForValue(g.t1));
-          const mid = x.getPixelForValue((g.t0 + g.t1) / 2);
-          if (x1 < a.left || x0 > a.right) continue;
-          ctx.strokeStyle = css('--line'); ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(x0 + 1, y + 12); ctx.lineTo(x1 - 1, y + 12); ctx.stroke();
-          if (mid < a.left || mid > a.right || mid - lastMid < 24) continue;   // pas de flèches qui se chevauchent
-          lastMid = mid;
-          drawArrow(ctx, mid, y, g.dir, 22, g.color);
-          for (const m of g.models) drawThinArrow(ctx, mid, y, m.dir, 18, m.color);
-        }
-      }
+      if (groups) drawGroups(ctx, x, a, groups(), a.top - DAY_BAND_PX - ARROW_BAND_PX / 2, false);
       ctx.fillStyle = css('--text-secondary');
       ctx.font = `600 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -487,6 +512,6 @@ const JF = (() => {
   setupLanguage();
 
   return { H, LANG, L, buoyName, MODES, fmt, localHour, css, esc, compass, fix, int, slot, store, start, modelsOf, spotsOf, homeSpot,
-           chips, select, windowRange, timeAxis, markers, stickyYAxis, legendHtml, withAlpha, points, line, Y_AXIS_PX, ARROW_ROW_PX, arrowsPlugin, topBandHeight, topBandPlugin, directionGroups, sunTimes, nightPlugin, arrowAxis, baseOptions, nearest, meanSeries,
+           chips, select, windowRange, timeAxis, markers, stickyYAxis, legendHtml, withAlpha, points, line, Y_AXIS_PX, ARROW_ROW_PX, arrowsPlugin, topBandHeight, topBandPlugin, directionGroups, consensusDir, sunTimes, nightPlugin, arrowAxis, baseOptions, nearest, meanSeries,
            notesTable, rulesText, footer };
 })();
