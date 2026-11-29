@@ -428,7 +428,7 @@ function showTip(e, chart) {
   if (!best || best.dist > 28) return hideTip();
   const digits = chart.$sym === 'm' ? 1 : 0;
   tip.innerHTML = `<b>${JF.fmt.time.format(state.hover)}</b><span><span class="sw" style="background:${best.d.borderColor}"></span>` +
-    `${JF.esc(best.d.label)} <b>${JF.fix(best.v, digits)} ${chart.$sym}</b></span>`;
+    `<b>${JF.fix(best.v, digits)} ${chart.$sym}</b></span>`;
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
   let x = e.clientX + 14, y = e.clientY - h - 12;
