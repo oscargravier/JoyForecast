@@ -85,3 +85,9 @@ th { font-weight: 550; color: var(--text-secondary); font-size: 12px; }
 .scroll { overflow-x: auto; }
 .help { margin: 8px 0 0; }
 footer { margin-top: 4px; }
+.tip { position: fixed; z-index: 10; pointer-events: none; display: flex; flex-direction: column; gap: 2px;
+  padding: 6px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: 0 2px 8px rgba(0,0,0,.15); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
+.tip span { display: inline-flex; align-items: center; gap: 5px; }
+.tip b { color: var(--text-primary); }
+.tip[hidden] { display: none; }

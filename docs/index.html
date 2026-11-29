@@ -33,7 +33,7 @@ const KIND = {
     title: L('Vent', 'Wind'), circular: [3],
     charts: [
       { title: L('Force', 'Strength'), unit: L('nœuds · flèches : direction principale', 'knots · arrows: main direction'),
-        idx: 1, beginAtZero: true, topDir: 3,
+        idx: 1, sym: 'kt', beginAtZero: true, topDir: 3,
         extra: { idx: 2, label: L('rafales', 'gusts'), fill: true }, obsExtra: { idx: 2, label: L('rafales', 'gusts') } },
       { title: 'Direction', unit: L('où va le vent, 4 fois par jour ; noir : direction majoritaire, traits : chaque modèle', 'where the wind is going, 4 times a day; black: majority direction, strokes: each model'),
         unitDetail: L('chaque modèle, heure par heure ; noir : relevés', 'each model, hour by hour; black: readings'), idx: 3, dir: true },
@@ -44,8 +44,8 @@ const KIND = {
     title: L('Houle', 'Swell'), circular: [3, 6],
     charts: [
       { title: L('Hauteur significative', 'Significant height'), unit: L('m · flèches : direction principale', 'm · arrows: main direction'),
-        idx: 1, beginAtZero: true, topDir: 3, extra: { idx: 4, label: L('houle primaire', 'primary swell') } },
-      { title: L('Période de pic', 'Peak period'), unit: 's', idx: 2, extra: { idx: 5, label: L('houle primaire', 'primary swell') } },
+        idx: 1, sym: 'm', beginAtZero: true, topDir: 3, extra: { idx: 4, label: L('houle primaire', 'primary swell') } },
+      { title: L('Période de pic', 'Peak period'), unit: 's', idx: 2, sym: 's', extra: { idx: 5, label: L('houle primaire', 'primary swell') } },
       { title: 'Direction', unit: L('où va la houle, 4 fois par jour ; noir : direction majoritaire, traits : chaque modèle', 'where the swell is going, 4 times a day; black: majority direction, strokes: each model'),
         unitDetail: L('chaque modèle, heure par heure ; noir : relevés', 'each model, hour by hour; black: readings'), idx: 3, dir: true },
     ],
@@ -182,6 +182,7 @@ function renderPanel(root, panel) {
     if (!spec.dir) options.layout = { padding: { top: JF.topBandHeight(top) } };
     const chart = new Chart(canvas, { type: spec.dir ? 'scatter' : 'line', data: { datasets: ds }, options, plugins });
     for (const ev of ['pointermove', 'pointerdown']) canvas.addEventListener(ev, e => onPointer(e, chart));
+    if (!spec.dir) { chart.$sym = spec.sym; canvas.addEventListener('pointerleave', hideTip); }
     charts.push(chart);
   });
   card.querySelectorAll('.xscroll').forEach(el => { el.scrollLeft = state.scrollX; el.addEventListener('scroll', onScroll); });
@@ -392,6 +393,48 @@ function onPointer(e, chart) {
   state.hover = Math.round(chart.scales.x.getValueForPixel(px) / 600e3) * 600e3;
   charts.forEach(c => c.draw());
   renderReadouts();
+  showTip(e, chart);
+}
+
+// --- Bulle près du curseur : heure et valeur de la courbe la plus proche ---------------------
+
+const tip = document.createElement('div');
+tip.className = 'tip'; tip.hidden = true;
+document.body.append(tip);
+function hideTip() { tip.hidden = true; }
+
+// Valeur d'une courbe à l'instant `ms`, interpolée entre ses deux points voisins (s'ils sont à moins de 3 h).
+function valueAt(data, ms) {
+  let lo = 0, hi = data.length - 1;
+  if (hi < 0 || ms < data[0].x || ms > data[hi].x) return null;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (data[mid].x <= ms) lo = mid; else hi = mid; }
+  const a = data[lo], b = data[hi];
+  if (a.x === ms || hi === lo) return a.y;
+  if (a.y == null || b.y == null || b.x - a.x > 3 * JF.H) return Math.abs(ms - a.x) < Math.abs(ms - b.x) ? a.y : b.y;
+  return a.y + (b.y - a.y) * (ms - a.x) / (b.x - a.x);
+}
+
+function showTip(e, chart) {
+  if (!chart.$sym) return hideTip();
+  const rect = chart.canvas.getBoundingClientRect(), px = e.clientX - rect.left, py = e.clientY - rect.top;
+  const ms = chart.scales.x.getValueForPixel(px);
+  let best = null;
+  chart.data.datasets.forEach(d => {
+    const v = valueAt(d.data, ms);
+    if (v == null) return;
+    const dist = Math.abs(chart.scales.y.getPixelForValue(v) - py);
+    if (!best || dist < best.dist) best = { d, v, dist };
+  });
+  if (!best || best.dist > 28) return hideTip();
+  const digits = chart.$sym === 'm' ? 1 : 0;
+  tip.innerHTML = `<b>${JF.fmt.time.format(state.hover)}</b><span><span class="sw" style="background:${best.d.borderColor}"></span>` +
+    `${JF.esc(best.d.label)} <b>${JF.fix(best.v, digits)} ${chart.$sym}</b></span>`;
+  tip.hidden = false;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = e.clientX + 14, y = e.clientY - h - 12;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 14;
+  if (y < 8) y = e.clientY + 16;
+  tip.style.left = `${Math.max(8, x)}px`; tip.style.top = `${y}px`;
 }
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => state.data && render());

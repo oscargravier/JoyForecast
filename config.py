@@ -34,12 +34,12 @@ SPOTS = {
 # Modèles Open-Meteo. `color` : rang dans la palette de la page ; un même fournisseur
 # garde la même couleur pour le vent et pour la houle.
 WIND_MODELS = {
+    # Pas d'ACCESS-G (BOM) : Open-Meteo n'en reçoit plus depuis fin juin 2025 (que des valeurs nulles).
     "ecmwf_ifs025": {"label": "ECMWF", "color": 1},
     "gfs_seamless": {"label": "GFS", "color": 2},
     "icon_seamless": {"label": "ICON", "color": 3},
     "meteofrance_seamless": {"label": "Météo-France", "color": 4},
     "ukmo_seamless": {"label": "UKMO", "color": 5},
-    "bom_access_global": {"label": "ACCESS-G (BOM)", "color": 6},
 }
 WAVE_MODELS = {
     "ecmwf_wam025": {"label": "ECMWF WAM", "color": 1},          # sorties toutes les 3 h
