@@ -265,20 +265,90 @@ const JF = (() => {
     },
   });
 
-  // Petites flèches au-dessus d'un graphe, toutes les `stepH` heures (heure de Sydney).
-  // pick(ms) → { dir, color } ou null. Le graphe doit réserver TOP_ARROWS_PX en haut (layout.padding).
-  const TOP_ARROWS_PX = 20;
-  const topArrowsPlugin = (pick, stepH = 4) => ({
-    id: 'topArrows',
+  // Bandeau au-dessus d'un graphe : flèches de direction (facultatives) puis nom du jour, centré
+  // sur midi (heure de Sydney). Le graphe réserve cette hauteur en haut (layout.padding.top).
+  const ARROW_BAND_PX = 26, DAY_BAND_PX = 15;
+  const topBandHeight = withArrows => (withArrows ? ARROW_BAND_PX : 0) + DAY_BAND_PX;
+
+  // Flèche fine (un trait et une pointe) : la direction d'un modèle, posée sur la flèche noire.
+  function drawThinArrow(ctx, x, y, dir, len, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((dir + 180) * Math.PI / 180);
+    ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, len / 2); ctx.lineTo(0, -len / 2);
+    ctx.moveTo(-3, -len / 2 + 4); ctx.lineTo(0, -len / 2); ctx.lineTo(3, -len / 2 + 4);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // groups() → [{ t0, t1, dir, color, models: [{ dir, color }] }] : une flèche par période de
+  // direction à peu près constante, au milieu de la période, avec un trait fin sous toute la période.
+  const topBandPlugin = (groups = null) => ({
+    id: 'topBand',
     afterDatasetsDraw(chart) {
-      const { ctx, chartArea: a, scales: { x } } = chart, y = a.top - TOP_ARROWS_PX / 2 - 1;
-      for (let t = Math.ceil(x.min / H) * H; t <= x.max; t += H) {
-        if (localHour(t) % stepH) continue;
-        const px = x.getPixelForValue(t), p = pick(t);
-        if (p && p.dir != null && px >= a.left && px <= a.right) drawArrow(ctx, px, y, p.dir, 14, p.color);
+      const { ctx, chartArea: a, scales: { x } } = chart;
+      const dayY = a.top - DAY_BAND_PX / 2 - 1;
+      ctx.save();
+      if (groups) {
+        const y = a.top - DAY_BAND_PX - ARROW_BAND_PX / 2;
+        let lastMid = -Infinity;
+        for (const g of groups()) {
+          const x0 = Math.max(a.left, x.getPixelForValue(g.t0)), x1 = Math.min(a.right, x.getPixelForValue(g.t1));
+          const mid = x.getPixelForValue((g.t0 + g.t1) / 2);
+          if (x1 < a.left || x0 > a.right) continue;
+          ctx.strokeStyle = css('--line'); ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(x0 + 1, y + 12); ctx.lineTo(x1 - 1, y + 12); ctx.stroke();
+          if (mid < a.left || mid > a.right || mid - lastMid < 24) continue;   // pas de flèches qui se chevauchent
+          lastMid = mid;
+          drawArrow(ctx, mid, y, g.dir, 22, g.color);
+          for (const m of g.models) drawThinArrow(ctx, mid, y, m.dir, 18, m.color);
+        }
       }
+      ctx.fillStyle = css('--text-secondary');
+      ctx.font = `600 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (let t = Math.floor(x.min / H) * H - 24 * H; t <= x.max; t += H) {
+        if (localHour(t) !== 12) continue;
+        const px = x.getPixelForValue(t);
+        if (px >= a.left + 12 && px <= a.right - 12) ctx.fillText(fmt.day.format(t), px, dayY);
+      }
+      ctx.restore();
     },
   });
+
+  // Regroupe des heures [ms, direction] consécutives tant que la direction reste à moins de `tol`
+  // degrés de la moyenne du groupe. Un groupe de moins de `minH` heures (une saute de vent) est
+  // fondu dans son voisin. Renvoie [{ t0, t1, dir }] (moyenne circulaire du groupe).
+  function directionGroups(points, tol = 22.5, minH = 3, stepMs = H) {
+    const diff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+    const groups = [];
+    let g = null;
+    for (const [t, d] of points) {
+      const breaks = !g || d == null || t - g.last > stepMs * 1.5 || diff(d, g.dir) > tol;
+      if (breaks) {
+        if (g) groups.push(g);
+        g = d == null ? null : { t0: t, last: t, s: 0, c: 0, dir: d };
+        if (!g) continue;
+      }
+      g.last = t; g.s += Math.sin(d * Math.PI / 180); g.c += Math.cos(d * Math.PI / 180);
+      g.dir = (Math.atan2(g.s, g.c) * 180 / Math.PI + 360) % 360;
+    }
+    if (g) groups.push(g);
+    const hours = g => (g.last - g.t0) / stepMs + 1;
+    for (let i; (i = groups.findIndex(g => hours(g) < minH)) >= 0 && groups.length > 1;) {
+      const g = groups[i], prev = groups[i - 1], next = groups[i + 1];
+      const near = n => n && g.t0 - n.last <= stepMs * 1.5 || n && n.t0 - g.last <= stepMs * 1.5;
+      const into = [prev, next].filter(near).sort((a, b) => diff(a.dir, g.dir) - diff(b.dir, g.dir))[0];
+      if (!into) { g.short = true; groups.splice(i, 1); continue; }   // isolé : on l'ignore
+      into.t0 = Math.min(into.t0, g.t0); into.last = Math.max(into.last, g.last);
+      into.s += g.s; into.c += g.c;
+      into.dir = (Math.atan2(into.s, into.c) * 180 / Math.PI + 360) % 360;
+      groups.splice(i, 1);
+    }
+    return groups.map(({ t0, last, dir }) => ({ t0: t0 - stepMs / 2, t1: last + stepMs / 2, dir }));
+  }
 
   const arrowAxis = n => ({ min: 0, max: n, afterFit: s => { s.width = Y_AXIS_PX; },
     grid: { display: false }, ticks: { display: false } });
@@ -417,6 +487,6 @@ const JF = (() => {
   setupLanguage();
 
   return { H, LANG, L, buoyName, MODES, fmt, localHour, css, esc, compass, fix, int, slot, store, start, modelsOf, spotsOf, homeSpot,
-           chips, select, windowRange, timeAxis, markers, stickyYAxis, legendHtml, withAlpha, points, line, Y_AXIS_PX, ARROW_ROW_PX, arrowsPlugin, TOP_ARROWS_PX, topArrowsPlugin, sunTimes, nightPlugin, arrowAxis, baseOptions, nearest, meanSeries,
+           chips, select, windowRange, timeAxis, markers, stickyYAxis, legendHtml, withAlpha, points, line, Y_AXIS_PX, ARROW_ROW_PX, arrowsPlugin, topBandHeight, topBandPlugin, directionGroups, sunTimes, nightPlugin, arrowAxis, baseOptions, nearest, meanSeries,
            notesTable, rulesText, footer };
 })();
