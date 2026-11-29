@@ -9,12 +9,12 @@
 <body>
 <main>
   <header>
-    <h1>JoyForecast</h1>
-    <nav><a href="./" aria-current="page">Prévisions</a><a href="review.html">Revue des modèles</a></nav>
+    <div class="brand"><h1>JoyForecast</h1><div class="lang" id="lang" role="group" aria-label="Langue / Language"></div></div>
+    <nav><a href="./" aria-current="page" data-en="Forecast">Prévisions</a><a href="review.html" data-en="Model review">Revue des modèles</a></nav>
     <span id="updated" class="muted"></span>
   </header>
   <div class="controls">
-    <div class="seg" id="modes" role="group" aria-label="Activité"></div>
+    <div class="seg" id="modes" role="group" aria-label="Activité" data-en-label="Activity"></div>
     <select id="spot" aria-label="Spot"></select>
   </div>
   <div id="view"></div>
@@ -25,24 +25,27 @@
 <script src="common.js"></script>
 <script>
 const COMPARE = '__compare__';
+const L = JF.L;
 
 // Ce que trace chaque famille. Lignes de données : [ts, v1, v2, …] dans l'ordre de l'export.
 const KIND = {
   wind: {
-    title: 'Vent', circular: [3],
+    title: L('Vent', 'Wind'), circular: [3],
     charts: [
-      { title: 'Force', unit: 'nœuds', idx: 1, beginAtZero: true,
-        extra: { idx: 2, label: 'rafales', fill: true }, obsExtra: { idx: 2, label: 'rafales' } },
-      { title: 'Direction', unit: 'la flèche pointe où va le vent', idx: 3, dir: true },
+      { title: L('Force', 'Strength'), unit: L('nœuds · flèches : direction toutes les 4 h', 'knots · arrows: direction every 4 h'),
+        idx: 1, beginAtZero: true, topDir: 3,
+        extra: { idx: 2, label: L('rafales', 'gusts'), fill: true }, obsExtra: { idx: 2, label: L('rafales', 'gusts') } },
+      { title: 'Direction', unit: L('la flèche pointe où va le vent', 'arrows point where the wind is going'), idx: 3, dir: true },
     ],
     fmt: r => `${JF.fix(r[1], 0)} / ${JF.fix(r[2], 0)} kt ${JF.compass(r[3])}`,
   },
   wave: {
-    title: 'Houle', circular: [3, 6],
+    title: L('Houle', 'Swell'), circular: [3, 6],
     charts: [
-      { title: 'Hauteur significative', unit: 'm', idx: 1, beginAtZero: true, extra: { idx: 4, label: 'houle primaire' } },
-      { title: 'Période de pic', unit: 's', idx: 2, extra: { idx: 5, label: 'houle primaire' } },
-      { title: 'Direction', unit: 'la flèche pointe où va la houle', idx: 3, dir: true },
+      { title: L('Hauteur significative', 'Significant height'), unit: L('m · flèches : direction toutes les 4 h', 'm · arrows: direction every 4 h'),
+        idx: 1, beginAtZero: true, topDir: 3, extra: { idx: 4, label: L('houle primaire', 'primary swell') } },
+      { title: L('Période de pic', 'Peak period'), unit: 's', idx: 2, extra: { idx: 5, label: L('houle primaire', 'primary swell') } },
+      { title: 'Direction', unit: L('la flèche pointe où va la houle', 'arrows point where the swell is going'), idx: 3, dir: true },
     ],
     fmt: r => `${JF.fix(r[1], 1)} m · ${JF.fix(r[2], 0)} s ${JF.compass(r[3])}`,
   },
@@ -64,12 +67,13 @@ function spotPanel(kind, spot) {
   const d = state.data, models = JF.modelsOf(d, kind), fc = d[`${kind}_forecast`][spot.id] || {};
   const obs = kind === 'wind'
     ? { label: d.wind_stations[spot.wind_station].name, rows: d.wind_obs[spot.wind_station] || [] }
-    : { label: 'Bouée', rows: d.wave_obs[spot.buoy] || [] };
+    : { label: L('Bouée', 'Buoy'), rows: d.wave_obs[spot.buoy] || [] };
   return {
-    kind, key: `${kind}:spot`,
+    kind, key: `${kind}:spot`, lat: spot.lat, lon: spot.lon,
     title: KIND[kind].title,
-    subtitle: `prévisions au point de ${spot.name} · relevés ${kind === 'wind' ? obs.label : d.buoys[spot.buoy].name}`,
-    options: [{ id: 'all', label: 'Tous les modèles' }, ...models.map(m => ({ id: m.id, label: m.label, color: JF.slot(m.color) }))],
+    subtitle: L(`prévisions au point de ${spot.name} · relevés ${kind === 'wind' ? obs.label : d.buoys[spot.buoy].name}`,
+                `forecasts at ${spot.name} · readings ${kind === 'wind' ? obs.label : JF.buoyName(d.buoys[spot.buoy].name)}`),
+    options: [{ id: 'all', label: L('Tous les modèles', 'All models') }, ...models.map(m => ({ id: m.id, label: m.label, color: JF.slot(m.color) }))],
     fallback: 'all',
     series: sel => models.filter(m => (sel === 'all' || m.id === sel) && (fc[m.id] || []).length)
       .map(m => ({ label: m.label, color: JF.slot(m.color), rows: fc[m.id] })),
@@ -83,9 +87,10 @@ function comparePanel(kind, mode) {
   const fc = d[`${kind}_forecast`];
   return {
     kind, key: `${kind}:compare`,
-    title: `${KIND[kind].title} · tous les spots`,
-    subtitle: 'prévisions au point de chaque spot',
-    options: [{ id: 'mean', label: 'Moyenne des modèles' }, ...models.map(m => ({ id: m.id, label: m.label, color: JF.slot(m.color) }))],
+    lat: spots.reduce((a, s) => a + s.lat, 0) / spots.length, lon: spots.reduce((a, s) => a + s.lon, 0) / spots.length,
+    title: `${KIND[kind].title} · ${L('tous les spots', 'all spots')}`,
+    subtitle: L('prévisions au point de chaque spot', 'forecasts at each spot'),
+    options: [{ id: 'mean', label: L('Moyenne des modèles', 'Model average') }, ...models.map(m => ({ id: m.id, label: m.label, color: JF.slot(m.color) }))],
     fallback: 'mean',
     series: sel => spots.map((s, i) => ({
       label: s.name, color: JF.slot(i + 1),
@@ -142,7 +147,7 @@ function renderPanel(root, panel) {
   // La fenêtre habituelle (48 h passées → ce soir ou demain soir) remplit la largeur de l'écran ;
   // le reste, jusqu'à 7 jours, est à droite et se découvre en faisant glisser le graphe.
   const [winStart, winEnd] = JF.windowRange(state.now), end = horizonEnd(panel, winEnd);
-  const visible = card.querySelector('.xscroll').clientWidth;
+  const visible = Math.max(card.querySelector('.xscroll').clientWidth, 2 * JF.Y_AXIS_PX);
   const width = Math.round(JF.Y_AXIS_PX + (visible - JF.Y_AXIS_PX) * (end - winStart) / (winEnd - winStart));
   card.querySelectorAll('.xinner').forEach(el => { el.style.width = `${width}px`; });
   panel.readout = card.querySelector('.readout');
@@ -155,17 +160,37 @@ function renderPanel(root, panel) {
     const y = spec.dir ? JF.arrowAxis(lanes.length)
       : { beginAtZero: !!spec.beginAtZero, grace: '5%', afterFit: s => { s.width = JF.Y_AXIS_PX; },
           grid: { color: JF.css('--line') }, ticks: { color: JF.css('--text-secondary') } };
-    const plugins = [JF.markers(() => state), JF.stickyYAxis(canvas.closest('.xinner').querySelector('.yaxis'))];
+    const plugins = [JF.nightPlugin(panel.lat, panel.lon), JF.markers(() => state),
+                     JF.stickyYAxis(canvas.closest('.xinner').querySelector('.yaxis'))];
     if (spec.dir) plugins.unshift(JF.arrowsPlugin(() => lanes));
+    const top = spec.topDir && panel.obs;      // pas en comparaison de spots : une flèche par spot serait illisible
+    if (top) plugins.unshift(JF.topArrowsPlugin(topDirPick(panel, spec)));
     const ds = datasets(panel, spec);
     if (!spec.dir) canvas.closest('.xscroll').previousElementSibling.innerHTML = JF.legendHtml(ds);
-    const chart = new Chart(canvas, { type: spec.dir ? 'scatter' : 'line', data: { datasets: ds },
-      options: JF.baseOptions(JF.timeAxis(state.now, end), y, false), plugins });
+    const options = JF.baseOptions(JF.timeAxis(state.now, end), y, false);
+    if (top) options.layout = { padding: { top: JF.TOP_ARROWS_PX } };
+    const chart = new Chart(canvas, { type: spec.dir ? 'scatter' : 'line', data: { datasets: ds }, options, plugins });
     for (const ev of ['pointermove', 'pointerdown']) canvas.addEventListener(ev, e => onPointer(e, chart));
     charts.push(chart);
   });
   card.querySelectorAll('.xscroll').forEach(el => { el.scrollLeft = state.scrollX; el.addEventListener('scroll', onScroll); });
   panels.push(panel);
+}
+
+// Direction affichée au-dessus d'un graphe : le relevé pour le passé ; ensuite le modèle choisi,
+// ou la moyenne des modèles affichés (en gris).
+function topDirPick(panel, spec) {
+  const series = panel.series(selection(panel)), kindCirc = KIND[panel.kind].circular;
+  const mean = series.length === 1 ? series[0].rows : JF.meanSeries(series.map(s => s.rows), kindCirc);
+  const color = series.length === 1 ? series[0].color : JF.css('--text-secondary'), text = JF.css('--text-primary');
+  return t => {
+    if (panel.obs && t <= state.now) {
+      const o = JF.nearest(panel.obs.rows, t, (panel.kind === 'wave' ? 40 : 20) * 60e3);
+      return o ? { dir: o[spec.topDir], color: text } : null;
+    }
+    const r = JF.nearest(mean, t, 91 * 60e3);
+    return r ? { dir: r[spec.topDir], color } : null;
+  };
 }
 
 // Dernière heure prévue par les séries du panneau, au plus 7 jours après maintenant.
@@ -192,7 +217,7 @@ function arrow(dir) {
 
 function age(ts) {
   const min = Math.round((state.now - ts * 1000) / 60e3);
-  return `<span class="${min > 90 ? 'warn' : ''}">${JF.fmt.clock.format(ts * 1000)}, il y a ${min < 120 ? min + ' min' : Math.round(min / 60) + ' h'}</span>`;
+  return `<span class="${min > 90 ? 'warn' : ''}">${JF.fmt.clock.format(ts * 1000)}, ${L('il y a ', '')}${min < 120 ? min + ' min' : Math.round(min / 60) + ' h'}${L('', ' ago')}</span>`;
 }
 
 function nowCard(spot) {
@@ -201,11 +226,11 @@ function nowCard(spot) {
   if (spot.mode === 'surf') {
     const b = lastOf(d.wave_obs[spot.buoy]);
     rows.push(b ? `<div class="now-row">${arrow(b[3])}<div><div class="big">${JF.fix(b[1], 1)} <small>m · ${JF.fix(b[2], 0)} s · ${JF.compass(b[3])}</small></div>
-      <div class="muted">${JF.esc(d.buoys[spot.buoy].name)}, ${age(b[0])}</div></div></div>` : `<div class="now-row muted">Pas encore de relevé de bouée.</div>`);
+      <div class="muted">${JF.esc(JF.buoyName(d.buoys[spot.buoy].name))}, ${age(b[0])}</div></div></div>` : `<div class="now-row muted">${L('Pas encore de relevé de bouée.', 'No buoy reading yet.')}</div>`);
   }
   const w = lastOf(d.wind_obs[spot.wind_station]);
-  rows.push(w ? `<div class="now-row">${arrow(w[3])}<div><div class="big">${JF.fix(w[1], 0)} <small>kt · rafales ${JF.fix(w[2], 0)} · ${JF.compass(w[3])}</small></div>
-    <div class="muted">${JF.esc(d.wind_stations[spot.wind_station].name)}, ${age(w[0])}</div></div></div>` : `<div class="now-row muted">Pas encore de relevé de vent.</div>`);
+  rows.push(w ? `<div class="now-row">${arrow(w[3])}<div><div class="big">${JF.fix(w[1], 0)} <small>kt · ${L('rafales', 'gusts')} ${JF.fix(w[2], 0)} · ${JF.compass(w[3])}</small></div>
+    <div class="muted">${JF.esc(d.wind_stations[spot.wind_station].name)}, ${age(w[0])}</div></div></div>` : `<div class="now-row muted">${L('Pas encore de relevé de vent.', 'No wind reading yet.')}</div>`);
   return `<section class="card">${rows.join('')}</section>`;
 }
 
@@ -217,8 +242,8 @@ function compareTable(mode) {
   const peak = rows => rows.filter(r => r[0] * 1000 > state.now && r[0] * 1000 <= end && r[1] != null)
     .reduce((best, r) => (!best || r[1] > best[1] ? r : best), null);
   const head = kind === 'wind'
-    ? '<th>Spot</th><th>Relevé</th><th>Dans 3 h</th><th>Max prévu</th>'
-    : '<th>Spot</th><th>Houle dans 3 h</th><th>Max prévu</th><th>Vent dans 3 h</th>';
+    ? L('<th>Spot</th><th>Relevé</th><th>Dans 3 h</th><th>Max prévu</th>', '<th>Spot</th><th>Reading</th><th>In 3 h</th><th>Forecast max</th>')
+    : L('<th>Spot</th><th>Houle dans 3 h</th><th>Max prévu</th><th>Vent dans 3 h</th>', '<th>Spot</th><th>Swell in 3 h</th><th>Forecast max</th><th>Wind in 3 h</th>');
   const body = spots.map((s, i) => {
     const name = `<td><span class="cell-name"><span class="sw" style="background:${JF.slot(i + 1)}"></span>${JF.esc(s.name)}</span></td>`;
     const w = mean('wind', s), w3 = JF.nearest(w, in3h, 31 * 60e3);
@@ -231,16 +256,16 @@ function compareTable(mode) {
     return `<tr>${name}<td>${h3 ? KIND.wave.fmt(h3) : '—'}</td>
       <td>${p ? `${JF.fix(p[1], 1)} m, ${JF.fmt.time.format(p[0] * 1000)}` : '—'}</td><td>${w3 ? KIND.wind.fmt(w3) : '—'}</td></tr>`;
   }).join('');
-  return `<section class="card"><h2>Comparaison des spots <span class="muted">· moyenne des modèles</span></h2>
+  return `<section class="card"><h2>${L('Comparaison des spots', 'Spot comparison')} <span class="muted">· ${L('moyenne des modèles', 'model average')}</span></h2>
     <div class="scroll"><table><tr>${head}</tr>${body}</table></div>
-    <p class="muted help">« Max prévu » : jusqu'à la fin de la fenêtre des graphes.</p></section>`;
+    <p class="muted help">${L("« Max prévu » : jusqu'à la fin de la fenêtre des graphes.", '"Forecast max": up to the end of the charts\' default window.')}</p></section>`;
 }
 
 function notesCard(kind, target, where) {
   const link = `review.html?mode=${encodeURIComponent(state.mode)}&target=${encodeURIComponent(target)}`;
-  return `<section class="card"><h2>Notes des modèles · ${KIND[kind].title.toLowerCase()} <span class="muted">· ${JF.esc(where)}</span></h2>
+  return `<section class="card"><h2>${L('Notes des modèles', 'Model scores')} · ${KIND[kind].title.toLowerCase()} <span class="muted">· ${JF.esc(where)}</span></h2>
     ${JF.notesTable(state.data, kind, target)}
-    <p class="muted help">${JF.rulesText(state.data, kind)} <a href="${link}">Revue détaillée selon l'échéance →</a></p></section>`;
+    <p class="muted help">${JF.rulesText(state.data, kind)} <a href="${link}">${L("Revue détaillée selon l'échéance →", 'Detailed review by lead time →')}</a></p></section>`;
 }
 
 // --- Rendu ---------------------------------------------------------------------------------
@@ -263,8 +288,8 @@ function render() {
     return b;
   }));
   JF.select(document.getElementById('spot'), [
-    { options: [home, ...spots.filter(s => s !== home)].map(s => ({ id: s.id, label: s === home ? `${s.name} (accueil)` : s.name })) },
-    { label: 'Comparer', options: [{ id: COMPARE, label: 'Tous les spots' }] },
+    { options: [home, ...spots.filter(s => s !== home)].map(s => ({ id: s.id, label: s === home ? `${s.name} (${L('accueil', 'home')})` : s.name })) },
+    { label: L('Comparer', 'Compare'), options: [{ id: COMPARE, label: L('Tous les spots', 'All spots') }] },
   ], current, id => { state.spot[state.mode] = id; state.hover = null; render(); });
 
   const view = document.getElementById('view');
@@ -274,15 +299,17 @@ function render() {
     view.insertAdjacentHTML('beforeend', compareTable(state.mode));
     if (kind === 'wave') renderPanel(view, comparePanel('wave', state.mode));
     renderPanel(view, comparePanel('wind', state.mode));
-    view.insertAdjacentHTML('beforeend', notesCard(kind, 'all', 'tous les spots'));
+    view.insertAdjacentHTML('beforeend', notesCard(kind, 'all', L('tous les spots', 'all spots')));
   } else {
     const spot = spots.find(s => s.id === current);
     view.insertAdjacentHTML('beforeend', nowCard(spot));
     if (kind === 'wave') renderPanel(view, spotPanel('wave', spot));
     renderPanel(view, spotPanel('wind', spot));
     view.insertAdjacentHTML('beforeend', kind === 'wind'
-      ? notesCard('wind', spot.id, `${spot.name}, face aux relevés de ${d.wind_stations[spot.wind_station].name}`)
-      : notesCard('wave', spot.buoy, `au point de la ${d.buoys[spot.buoy].name.replace(/^Bouée/, 'bouée')}`));
+      ? notesCard('wind', spot.id, L(`${spot.name}, face aux relevés de ${d.wind_stations[spot.wind_station].name}`,
+                                     `${spot.name}, against ${d.wind_stations[spot.wind_station].name} readings`))
+      : notesCard('wave', spot.buoy, L(`au point de la ${d.buoys[spot.buoy].name.replace(/^Bouée/, 'bouée')}`,
+                                       `at the ${JF.buoyName(d.buoys[spot.buoy].name)}`)));
   }
   JF.footer(d);
   renderReadouts();
@@ -292,7 +319,8 @@ function render() {
 
 function renderReadouts() {
   for (const p of panels) {
-    if (state.hover == null) { p.readout.textContent = 'Touche un graphe pour lire les valeurs. Fais-le glisser vers la gauche pour voir jusqu\'à 7 jours.'; continue; }
+    if (state.hover == null) { p.readout.textContent = L('Touche un graphe pour lire les valeurs. Fais-le glisser vers la gauche pour voir jusqu\'à 7 jours.',
+      'Touch a chart to read the values. Swipe it left to see up to 7 days ahead.'); continue; }
     const parts = [`<span><b>${JF.fmt.time.format(state.hover)}</b></span>`];
     const fmtRow = KIND[p.kind].fmt;
     if (p.obs) {
@@ -316,13 +344,15 @@ function onPointer(e, chart) {
 }
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => state.data && render());
-let resizeTimer;
-let lastWidth = innerWidth;   // sur téléphone, la barre d'adresse déclenche aussi « resize » : on ignore
-addEventListener('resize', () => {
-  if (innerWidth === lastWidth) return;
-  lastWidth = innerWidth;
-  clearTimeout(resizeTimer); resizeTimer = setTimeout(() => state.data && render(), 200);
-});
+// Les largeurs des graphes dépendent de celle de la page : on redessine quand elle change
+// (rotation, page ouverte en arrière-plan avec une largeur nulle). La hauteur seule ne compte pas.
+let resizeTimer, lastWidth = document.querySelector('main').clientWidth;
+new ResizeObserver(([entry]) => {
+  const w = Math.round(entry.contentRect.width);
+  if (w === lastWidth) return;
+  lastWidth = w;
+  clearTimeout(resizeTimer); resizeTimer = setTimeout(() => state.data && render(), 150);
+}).observe(document.querySelector('main'));
 JF.start(data => {
   state.data = data;
   if (!JF.MODES.some(m => m.id === state.mode) || !JF.spotsOf(data, state.mode).length) state.mode = 'wind';

@@ -6,18 +6,18 @@
 <title>JoyForecast · revue des modèles</title>
 <link rel="stylesheet" href="app.css">
 </head>
-<body>
+<body data-en-title="JoyForecast · model review">
 <main>
   <header>
-    <h1>JoyForecast</h1>
-    <nav><a href="./">Prévisions</a><a href="review.html" aria-current="page">Revue des modèles</a></nav>
+    <div class="brand"><h1>JoyForecast</h1><div class="lang" id="lang" role="group" aria-label="Langue / Language"></div></div>
+    <nav><a href="./" data-en="Forecast">Prévisions</a><a href="review.html" aria-current="page" data-en="Model review">Revue des modèles</a></nav>
     <span id="updated" class="muted"></span>
   </header>
   <div class="controls">
-    <div class="seg" id="modes" role="group" aria-label="Activité"></div>
+    <div class="seg" id="modes" role="group" aria-label="Activité" data-en-label="Activity"></div>
     <select id="target" aria-label="Spot"></select>
-    <div class="seg" id="periods" role="group" aria-label="Période"></div>
-    <div class="seg" id="calibration" role="group" aria-label="Calage"></div>
+    <div class="seg" id="periods" role="group" aria-label="Période" data-en-label="Period"></div>
+    <div class="seg" id="calibration" role="group" aria-label="Calage" data-en-label="Calibration"></div>
   </div>
   <div id="view"></div>
   <footer class="muted" id="status"></footer>
@@ -27,8 +27,9 @@
 <script src="common.js"></script>
 <script>
 const ALL = 'all';
+const L = JF.L, LANG_EN = JF.LANG === 'en';
 const MIN_HOURS = 10;   // en dessous, un point de courbe n'est pas tracé : trop peu d'heures notées
-const PERIODS = [{ id: 'all', label: "Tout l'historique" }, { id: '7d', label: '7 derniers jours' }];
+const PERIODS = [{ id: 'all', label: L("Tout l'historique", 'All history') }, { id: '7d', label: L('7 derniers jours', 'Last 7 days') }];
 const TICKS_H = [1, 3, 6, 12, 24, 48, 72, 120, 168];
 
 const params = new URLSearchParams(location.search);
@@ -42,15 +43,15 @@ const state = {
 let charts = [];
 
 const kindOf = mode => JF.MODES.find(m => m.id === mode).kind;
-const leadLabel = h => { h = Number(h); return h < 24 ? `${h} h` : `${String(h / 24).replace('.', ',')} j`; };
+const leadLabel = h => { h = Number(h); return h < 24 ? `${h} h` : L(`${String(h / 24).replace('.', ',')} j`, `${h / 24} d`); };
 
 // Ce qui est noté : le vent au point de chaque spot, la houle au point de chaque bouée.
 function targets(kind) {
   const d = state.data;
   const list = kind === 'wind'
     ? d.spots.map(s => ({ id: s.id, label: `${s.name} · ${d.wind_stations[s.wind_station].name}` }))
-    : Object.entries(d.buoys).map(([id, b]) => ({ id, label: `${b.name} · ${b.spots.join(', ')}` }));
-  return [{ id: ALL, label: 'Tous les spots' }, ...list];
+    : Object.entries(d.buoys).map(([id, b]) => ({ id, label: `${JF.buoyName(b.name)} · ${b.spots.join(', ')}` }));
+  return [{ id: ALL, label: L('Tous les spots', 'All spots') }, ...list];
 }
 
 function segmented(el, options, current, onPick) {
@@ -77,14 +78,14 @@ function curveChart(canvas, kind, block, valueIdx, { fmt, ...y }) {
     afterBuildTicks: axis => { axis.ticks = TICKS_H.map(value => ({ value })); },
     ticks: { color: JF.css('--text-secondary'), callback: v => leadLabel(v), maxRotation: 0, autoSkip: false },
     grid: { color: JF.css('--line') },
-    title: { display: true, text: 'Échéance : prévision disponible … avant', color: JF.css('--text-secondary') },
+    title: { display: true, text: L('Échéance : prévision disponible … avant', 'Lead time: forecast available … ahead'), color: JF.css('--text-secondary') },
   };
   const options = JF.baseOptions(x, { grid: { color: JF.css('--line') }, ticks: { color: JF.css('--text-secondary') }, ...y });
   delete options.events;                    // ici, on garde l'infobulle de Chart.js au toucher
   options.interaction = { mode: 'index', intersect: false };
   options.plugins.tooltip = { enabled: true, filter: item => item.raw.y != null,
-    callbacks: { title: items => `Prévision disponible ${leadLabel(items[0].raw.x)} avant`,
-                 label: item => `${item.dataset.label} : ${fmt(item.raw.y)} (${item.raw.n} h)` } };
+    callbacks: { title: items => L(`Prévision disponible ${leadLabel(items[0].raw.x)} avant`, `Forecast available ${leadLabel(items[0].raw.x)} ahead`),
+                 label: item => `${item.dataset.label}${L(' :', ':')} ${fmt(item.raw.y)} (${item.raw.n} h)` } };
   charts.push(new Chart(canvas, { type: 'line', data: { datasets }, options }));
 }
 
@@ -103,7 +104,7 @@ function render() {
     state.period = id; JF.store.set('reviewPeriod', id); render();
   });
   segmented(document.getElementById('calibration'),
-    [{ id: 'raw', label: 'Prévisions brutes' }, { id: 'cal', label: 'Prévisions calées' }],
+    [{ id: 'raw', label: L('Prévisions brutes', 'Raw forecasts') }, { id: 'cal', label: L('Prévisions calées', 'Calibrated forecasts') }],
     state.calibrated ? 'cal' : 'raw', id => { state.calibrated = id === 'cal'; JF.store.set('reviewCalibrated', state.calibrated); render(); });
 
   const block = d.scores.review[kind]?.[state.target]?.[state.period] || {};
@@ -111,29 +112,46 @@ function render() {
   const wind = kind === 'wind', unit = wind ? 'kt' : 'm';
   const scoreIdx = state.calibrated ? 2 : 1;
   const coefNote = state.target === ALL
-    ? 'Tous spots confondus, chaque spot est calé avec son propre coefficient.'
-    : 'Coefficients (relevé ≈ coefficient × prévision) : ' +
+    ? L('Tous spots confondus, chaque spot est calé avec son propre coefficient.', 'Across all spots, each spot is calibrated with its own coefficient.')
+    : L('Coefficients (relevé ≈ coefficient × prévision) : ', 'Coefficients (reading ≈ coefficient × forecast): ') +
       JF.modelsOf(d, kind).map(m => `${JF.esc(m.label)} ×${JF.fix(coefs[m.id], 2)}`).join(' · ') + '.';
+  const raw = L('prévisions brutes', 'raw forecasts'), cal = L('prévisions calées', 'calibrated forecasts');
+  const T = LANG_EN ? {
+    notes: 'Model scores', notesSub: `forecast available ${d.scores.lead_h} h ahead`,
+    rel: 'Reliability by lead time', relSub: `mean score in %, ${state.calibrated ? cal : raw}`, relAria: 'Model reliability by lead time',
+    relHelp: `100% = always exact. Same rules as the score, for each lead time. A point only appears once ${MIN_HOURS} hours
+      have been scored; long lead times fill in after a few days.`,
+    gap: 'Median error by lead time', gapSub: `${wind ? 'mean wind, kt' : 'significant height, m'}, ${raw}`, gapAria: 'Model median error by lead time',
+    gapHelp: 'Half of the hours have a smaller error than this value: isolated misses do not distort it.',
+    table: 'Table', tableSub: 'reliability in %, hours scored in brackets', model: 'Model',
+  } : {
+    notes: 'Notes des modèles', notesSub: `prévision disponible ${d.scores.lead_h} h avant`,
+    rel: "Fiabilité selon l'échéance", relSub: `score moyen en %, ${state.calibrated ? cal : raw}`, relAria: "Fiabilité des modèles selon l'échéance",
+    relHelp: `100 % = toujours exact. Mêmes règles que la note, pour chaque échéance.
+      Un point n'apparaît qu'à partir de ${MIN_HOURS} heures notées ; les longues échéances se remplissent
+      au bout de quelques jours.`,
+    gap: "Écart médian selon l'échéance", gapSub: `${wind ? 'vent moyen, kt' : 'hauteur significative, m'}, ${raw}`, gapAria: "Écart médian des modèles selon l'échéance",
+    gapHelp: 'La moitié des heures ont un écart plus petit que cette valeur : les ratés isolés ne la déforment pas.',
+    table: 'Tableau', tableSub: 'fiabilité en %, heures notées entre parenthèses', model: 'Modèle',
+  };
   const view = document.getElementById('view');
   view.innerHTML = `
-    <section class="card"><h2>Notes des modèles <span class="muted">· prévision disponible ${d.scores.lead_h} h avant</span></h2>
+    <section class="card"><h2>${T.notes} <span class="muted">· ${T.notesSub}</span></h2>
       ${JF.notesTable(d, kind, state.target)}<p class="muted help">${JF.rulesText(d, kind)}</p></section>
-    <section class="card"><h2>Fiabilité selon l'échéance <span class="muted">· score moyen en %, ${state.calibrated ? 'prévisions calées' : 'prévisions brutes'}</span></h2>
-      <div class="chart"><canvas id="score" aria-label="Fiabilité des modèles selon l'échéance"></canvas></div>
-      <p class="muted help">100 % = toujours exact. Mêmes règles que la note, pour chaque échéance.
-      Un point n'apparaît qu'à partir de ${MIN_HOURS} heures notées ; les longues échéances se remplissent
-      au bout de quelques jours. ${state.calibrated ? coefNote : ''}</p></section>
-    <section class="card"><h2>Écart médian selon l'échéance <span class="muted">· ${wind ? 'vent moyen, kt' : 'hauteur significative, m'}, prévisions brutes</span></h2>
-      <div class="chart"><canvas id="gap" aria-label="Écart médian des modèles selon l'échéance"></canvas></div>
-      <p class="muted help">La moitié des heures ont un écart plus petit que cette valeur : les ratés isolés ne la déforment pas.</p></section>
-    <section class="card"><h2>Tableau <span class="muted">· fiabilité en %, heures notées entre parenthèses</span></h2>
-      <div class="scroll"><table><tr><th>Modèle</th>${d.scores.leads_h.map(h => `<th>${leadLabel(h)}</th>`).join('')}</tr>
+    <section class="card"><h2>${T.rel} <span class="muted">· ${T.relSub}</span></h2>
+      <div class="chart"><canvas id="score" aria-label="${T.relAria}"></canvas></div>
+      <p class="muted help">${T.relHelp} ${state.calibrated ? coefNote : ''}</p></section>
+    <section class="card"><h2>${T.gap} <span class="muted">· ${T.gapSub}</span></h2>
+      <div class="chart"><canvas id="gap" aria-label="${T.gapAria}"></canvas></div>
+      <p class="muted help">${T.gapHelp}</p></section>
+    <section class="card"><h2>${T.table} <span class="muted">· ${T.tableSub}</span></h2>
+      <div class="scroll"><table><tr><th>${T.model}</th>${d.scores.leads_h.map(h => `<th>${leadLabel(h)}</th>`).join('')}</tr>
       ${JF.modelsOf(d, kind).map(m => `<tr><td><span class="cell-name"><span class="sw" style="background:${JF.slot(m.color)}"></span>${JF.esc(m.label)}</span></td>` +
         d.scores.leads_h.map(h => { const c = block[m.id]?.[String(h)]; return `<td>${c ? `${JF.int(c[scoreIdx])} <span class="muted">(${JF.int(c[0])})</span>` : '—'}</td>`; }).join('') + '</tr>').join('')}
       </table></div></section>`;
 
-  curveChart(document.getElementById('score'), kind, block, scoreIdx, { min: 0, max: 100, fmt: v => `${v} %`,
-    ticks: { color: JF.css('--text-secondary'), callback: v => `${v} %` } });
+  curveChart(document.getElementById('score'), kind, block, scoreIdx, { min: 0, max: 100, fmt: v => `${v}${L(' ', '')}%`,
+    ticks: { color: JF.css('--text-secondary'), callback: v => `${v}${L(' ', '')}%` } });
   curveChart(document.getElementById('gap'), kind, block, 3, { beginAtZero: true, fmt: v => `${JF.fix(v, wind ? 1 : 2)} ${unit}` });
   JF.footer(d);
 }

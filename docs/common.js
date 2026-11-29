@@ -4,17 +4,48 @@ const JF = (() => {
   const H = 3600e3;
   const REFRESH_MS = 5 * 60e3;
   const STALE_S = 6 * 3600;
+
+  // --- Langue : français (par défaut) ou anglais, mémorisée sur l'appareil -------------------
+  // L(fr, en) choisit le texte de la langue courante. Changer de langue recharge la page.
+  const LANG = (() => { try { return JSON.parse(localStorage.getItem('lang')) === 'en' ? 'en' : 'fr'; } catch { return 'fr'; } })();
+  const L = (fr, en) => LANG === 'en' ? en : fr;
+  const LOCALE = L('fr-FR', 'en-AU');
+
   const MODES = [
-    { id: 'wind', label: 'Vent · kite, wing', kind: 'wind' },
-    { id: 'surf', label: 'Surf · houle + vent', kind: 'wave' },
+    { id: 'wind', label: L('Vent · kite, wing', 'Wind · kite, wing'), kind: 'wind' },
+    { id: 'surf', label: L('Surf · houle + vent', 'Surf · swell + wind'), kind: 'wave' },
   ];
-  const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
+  const COMPASS = L(['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'],
+                    ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']);
   const fmt = {
     hour: new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }),
-    day: new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, weekday: 'short', day: 'numeric' }),
-    time: new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, weekday: 'short', hour: '2-digit', minute: '2-digit' }),
-    clock: new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }),
+    day: new Intl.DateTimeFormat(LOCALE, { timeZone: TZ, weekday: 'short', day: 'numeric' }),
+    time: new Intl.DateTimeFormat(LOCALE, { timeZone: TZ, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+    clock: new Intl.DateTimeFormat(LOCALE, { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
   };
+
+  // Noms venus de config.py (en français) : « Bouée de Sydney » → « Sydney buoy ».
+  const buoyName = name => LANG === 'en' ? String(name).replace(/^Bouée de (.+)$/, '$1 buoy') : name;
+
+  // Textes fixes du HTML : data-en="…" (texte) et data-en-label="…" (aria-label), plus le
+  // sélecteur FR | EN à côté du titre.
+  function setupLanguage() {
+    document.documentElement.lang = LANG;
+    if (LANG === 'en') {
+      document.querySelectorAll('[data-en]').forEach(el => { el.textContent = el.dataset.en; });
+      document.querySelectorAll('[data-en-label]').forEach(el => el.setAttribute('aria-label', el.dataset.enLabel));
+      if (document.body.dataset.enTitle) document.title = document.body.dataset.enTitle;
+    }
+    const box = document.getElementById('lang');
+    if (!box) return;
+    box.replaceChildren(...[['fr', 'FR'], ['en', 'EN']].map(([id, label]) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = label; b.lang = id;
+      b.setAttribute('aria-pressed', String(id === LANG));
+      b.onclick = () => { if (id !== LANG) { store.set('lang', id); location.reload(); } };
+      return b;
+    }));
+  }
 
   const localHour = ms => Number(fmt.hour.formatToParts(ms).find(p => p.type === 'hour').value) % 24;
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -53,10 +84,12 @@ const JF = (() => {
       document.querySelector('main').prepend(el);
     }
     const missing = /HTTP 404/.test(err.message);
-    el.innerHTML = `<b>Données indisponibles</b> (${esc(err.message)}) : <span class="muted">${esc(url)}</span>` +
-      (missing ? `<br>Le fichier n'existe pas encore. Dans l'onglet <i>Actions</i> du dépôt, lance
+    el.innerHTML = `<b>${L('Données indisponibles', 'Data unavailable')}</b> (${esc(err.message)}) : <span class="muted">${esc(url)}</span>` +
+      (missing ? L(`<br>Le fichier n'existe pas encore. Dans l'onglet <i>Actions</i> du dépôt, lance
         <i>Mise à jour vent et houle</i> et vérifie que l'exécution passe au vert : elle crée la branche
-        <code>data</code>. Le dépôt doit être public.` : '');
+        <code>data</code>. Le dépôt doit être public.`, `<br>The file doesn't exist yet. In the repository's <i>Actions</i> tab, run
+        <i>Mise à jour vent et houle</i> and check that it turns green: it creates the <code>data</code>
+        branch. The repository must be public.`) : '');
   }
 
   // Charge data.json, le recharge toutes les 5 min et au retour sur la page.
@@ -200,6 +233,53 @@ const JF = (() => {
     },
   });
 
+  // Lever et coucher du soleil (équation du lever de soleil, précision de l'ordre de la minute).
+  // Renvoie [lever, coucher] en ms UTC pour le jour solaire qui contient `ms`.
+  function sunTimes(ms, lat, lon) {
+    const rad = Math.PI / 180, jd = ms / 86400e3 + 2440587.5;
+    const n = Math.round(jd - 2451545 + 0.0008 + lon / 360), jStar = n - lon / 360;
+    const m = (357.5291 + 0.98560028 * jStar) % 360;
+    const c = 1.9148 * Math.sin(m * rad) + 0.02 * Math.sin(2 * m * rad) + 0.0003 * Math.sin(3 * m * rad);
+    const l = (m + c + 180 + 102.9372) % 360;
+    const transit = 2451545 + jStar + 0.0053 * Math.sin(m * rad) - 0.0069 * Math.sin(2 * l * rad);
+    const decl = Math.asin(Math.sin(l * rad) * Math.sin(23.44 * rad));
+    const cosW = (Math.sin(-0.833 * rad) - Math.sin(lat * rad) * Math.sin(decl)) / (Math.cos(lat * rad) * Math.cos(decl));
+    const w = Math.acos(Math.max(-1, Math.min(1, cosW))) / rad;
+    const toMs = j => (j - 2440587.5) * 86400e3;
+    return [toMs(transit - w / 360), toMs(transit + w / 360)];
+  }
+
+  // Nuits grisées (du coucher au lever du soleil au point donné), sous les courbes.
+  const nightPlugin = (lat, lon) => ({
+    id: 'night',
+    beforeDatasetsDraw(chart) {
+      const { ctx, chartArea: a, scales: { x } } = chart;
+      ctx.save();
+      ctx.fillStyle = css('--night');
+      for (let d = x.min - 86400e3; d <= x.max + 86400e3; d += 86400e3) {
+        const set = sunTimes(d, lat, lon)[1], rise = sunTimes(d + 86400e3, lat, lon)[0];
+        const x0 = Math.max(a.left, x.getPixelForValue(set)), x1 = Math.min(a.right, x.getPixelForValue(rise));
+        if (x1 > x0) ctx.fillRect(x0, a.top, x1 - x0, a.bottom - a.top);
+      }
+      ctx.restore();
+    },
+  });
+
+  // Petites flèches au-dessus d'un graphe, toutes les `stepH` heures (heure de Sydney).
+  // pick(ms) → { dir, color } ou null. Le graphe doit réserver TOP_ARROWS_PX en haut (layout.padding).
+  const TOP_ARROWS_PX = 20;
+  const topArrowsPlugin = (pick, stepH = 4) => ({
+    id: 'topArrows',
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea: a, scales: { x } } = chart, y = a.top - TOP_ARROWS_PX / 2 - 1;
+      for (let t = Math.ceil(x.min / H) * H; t <= x.max; t += H) {
+        if (localHour(t) % stepH) continue;
+        const px = x.getPixelForValue(t), p = pick(t);
+        if (p && p.dir != null && px >= a.left && px <= a.right) drawArrow(ctx, px, y, p.dir, 14, p.color);
+      }
+    },
+  });
+
   const arrowAxis = n => ({ min: 0, max: n, afterFit: s => { s.width = Y_AXIS_PX; },
     grid: { display: false }, ticks: { display: false } });
 
@@ -214,9 +294,10 @@ const JF = (() => {
         overlay.style.width = `${w}px`; overlay.style.height = `${h}px`;
       }
       const o = overlay.getContext('2d');
-      o.fillStyle = css('--surface');
-      o.fillRect(0, 0, overlay.width, overlay.height);
       const ph = Math.round(chart.chartArea.bottom * dpr) + 2;   // sans les dates de l'axe du temps
+      o.clearRect(0, 0, overlay.width, overlay.height);
+      o.fillStyle = css('--surface');
+      o.fillRect(0, 0, overlay.width, ph);
       o.drawImage(chart.canvas, 0, 0, overlay.width, ph, 0, 0, overlay.width, ph);
     },
   });
@@ -286,7 +367,8 @@ const JF = (() => {
                                      : `${fix(s.median_err[0], 2)} m · ${fix(s.median_err[1], 1)} s`;
     const cal = s => !s ? '—' : s.coef == null ? fix(s.note_cal, 1) : `${fix(s.note_cal, 1)} <span class="muted">×${fix(s.coef, 2)}</span>`;
     return `<div class="scroll"><table>
-      <tr><th>Modèle</th><th>Note</th><th>2 j</th><th>Calée</th><th>Écart méd.${wind ? '<br>moy. / raf. kt' : '<br>Hs · Tp'}</th><th>Gros<br>ratés</th><th>Heures</th></tr>
+      <tr>${L(`<th>Modèle</th><th>Note</th><th>2 j</th><th>Calée</th><th>Écart méd.${wind ? '<br>moy. / raf. kt' : '<br>Hs · Tp'}</th><th>Gros<br>ratés</th><th>Heures</th>`,
+             `<th>Model</th><th>Score</th><th>2 d</th><th>Calibr.</th><th>Median err.${wind ? '<br>mean / gust kt' : '<br>Hs · Tp'}</th><th>Big<br>misses</th><th>Hours</th>`)}</tr>
       ${rows.map(({ m, all, d2 }) => `<tr>
         <td><span class="cell-name"><span class="sw" style="background:${slot(m.color)}"></span>${esc(m.label)}</span></td>
         <td class="grade">${all ? fix(all.note, 1) : '—'}</td><td>${d2 ? fix(d2.note, 1) : '—'}</td><td>${cal(all)}</td>
@@ -296,30 +378,45 @@ const JF = (() => {
 
   function rulesText(data, kind) {
     const r = data.scores.rules, k = r[kind], lead = int(data.scores.lead_h);
+    const min = kind === 'wind' ? `${int(k.min)} kt` : `${fix(k.min, 1)} m`;
+    if (LANG === 'en') {
+      const half = kind === 'wind' ? `${fix(k.half, 0)} kt` : `${int(k.half_rel * 100)}% of the buoy reading (at least ${fix(k.half_min, 1)} m)`;
+      return `Each hour scores 1 if the forecast is exact, 0.5 when it is off by ${half}, and almost 0 beyond three times that. ` +
+        `Score out of 10 = mean of these hourly scores, after dropping the worst ${int(r.trim * 100)}% of hours ` +
+        `(one isolated miss doesn't sink it). "Calibr.": after correcting the systematic bias ` +
+        `(reading ≈ coefficient × forecast). Big miss: off by more than ${int(r.big_miss)} × ${half}. ` +
+        `Hours scored: reading or forecast of at least ${min}. ` +
+        `Forecast available ${lead} h ahead${kind === 'wave' ? ', at the buoy location' : ''}.`;
+    }
     const half = kind === 'wind' ? `${fix(k.half, 0)} kt` : `${int(k.half_rel * 100)} % de la bouée (au moins ${fix(k.half_min, 1)} m)`;
     return `Chaque heure vaut 1 si la prévision est exacte, 0,5 à ${half} d'écart et presque 0 au-delà du triple. ` +
       `Note sur 10 = moyenne de ces scores, après retrait des ${int(r.trim * 100)} % pires heures ` +
       `(un raté isolé ne la fait pas chuter). « Calée » : après correction de l'écart systématique ` +
       `(relevé ≈ coefficient × prévision). Gros raté : écart de plus de ${int(r.big_miss)} × ${half}. ` +
-      `Heures notées : relevé ou prévision d'au moins ${kind === 'wind' ? `${int(k.min)} kt` : `${fix(k.min, 1)} m`}. ` +
+      `Heures notées : relevé ou prévision d'au moins ${min}. ` +
       `Prévision disponible ${lead} h avant${kind === 'wave' ? ', au point de la bouée' : ''}.`;
   }
 
   function footer(data) {
     const st = data.status, gen = data.generated * 1000;
     const metar = Object.entries(st.wind_obs_source).filter(([, s]) => s === 'metar').map(([id]) => data.wind_stations[id].name);
-    const errs = st.errors.length ? `<br><span class="warn">Erreurs : ${st.errors.map(esc).join(' ; ')}</span>` : '';
+    const errs = st.errors.length ? `<br><span class="warn">${L('Erreurs : ', 'Errors: ')}${st.errors.map(esc).join(' ; ')}</span>` : '';
     const stale = [...data.wind_models.map(m => ['wind', m]), ...data.wave_models.map(m => ['wave', m])]
       .filter(([kind, m]) => (data.generated - (data.last_fetch?.[kind]?.[m.id] ?? 0)) > STALE_S)
       .map(([, m]) => m.label);
-    const staleText = stale.length ? `<br><span class="warn">Prévisions périmées (pas de lecture réussie depuis plus de 6 h) : ${esc(stale.join(', '))}</span>` : '';
-    document.getElementById('updated').textContent = `màj ${fmt.clock.format(gen)}`;
-    document.getElementById('status').innerHTML =
-      `Prévisions Open-Meteo · vent BOM${metar.length ? ` (METAR en repli pour ${esc(metar.join(', '))})` : ''} · ` +
-      `houle Manly Hydraulics Laboratory / AODN · données générées ${fmt.time.format(gen)}${staleText}${errs}`;
+    const staleText = stale.length ? `<br><span class="warn">${L('Prévisions périmées (pas de lecture réussie depuis plus de 6 h) : ',
+      'Stale forecasts (no successful read for more than 6 h): ')}${esc(stale.join(', '))}</span>` : '';
+    document.getElementById('updated').textContent = `${L('màj', 'updated')} ${fmt.clock.format(gen)}`;
+    const metarText = metar.length ? L(` (METAR en repli pour ${esc(metar.join(', '))})`, ` (METAR fallback for ${esc(metar.join(', '))})`) : '';
+    document.getElementById('status').innerHTML = L(
+      `Prévisions Open-Meteo · vent BOM${metarText} · houle Manly Hydraulics Laboratory / AODN · données générées ${fmt.time.format(gen)}`,
+      `Forecasts Open-Meteo · wind BOM${metarText} · swell Manly Hydraulics Laboratory / AODN · data generated ${fmt.time.format(gen)}`) +
+      `${staleText}${errs}`;
   }
 
-  return { H, MODES, fmt, localHour, css, esc, compass, fix, int, slot, store, start, modelsOf, spotsOf, homeSpot,
-           chips, select, windowRange, timeAxis, markers, stickyYAxis, legendHtml, withAlpha, points, line, Y_AXIS_PX, ARROW_ROW_PX, arrowsPlugin, arrowAxis, baseOptions, nearest, meanSeries,
+  setupLanguage();
+
+  return { H, LANG, L, buoyName, MODES, fmt, localHour, css, esc, compass, fix, int, slot, store, start, modelsOf, spotsOf, homeSpot,
+           chips, select, windowRange, timeAxis, markers, stickyYAxis, legendHtml, withAlpha, points, line, Y_AXIS_PX, ARROW_ROW_PX, arrowsPlugin, TOP_ARROWS_PX, topArrowsPlugin, sunTimes, nightPlugin, arrowAxis, baseOptions, nearest, meanSeries,
            notesTable, rulesText, footer };
 })();
