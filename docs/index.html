@@ -109,20 +109,25 @@ function selection(panel) {
   return panel.options.some(o => o.id === sel) ? sel : panel.fallback;
 }
 
+// Pour la bulle : d'où lire la direction de chaque courbe (lignes, indice, tolérance en minutes).
+const withDir = (d, rows, idx, tolMin) => Object.assign(d, { $dir: { rows, idx, tolMs: tolMin * 60e3 } });
+
 function datasets(panel, spec) {
   const sel = selection(panel), text = JF.css('--text-primary'), sub = JF.css('--text-secondary'), ds = [];
   if (spec.dir) return ds;                    // les flèches sont dessinées par arrowLanes()
   for (const s of panel.series(sel)) {
-    ds.push(JF.line(s.label, s.color, JF.points(s.rows, spec.idx)));
+    ds.push(withDir(JF.line(s.label, s.color, JF.points(s.rows, spec.idx)), s.rows, 3, 91));
     if (panel.extra(sel) && spec.extra) {
-      ds.push(JF.line(`${s.label} ${spec.extra.label}`, s.color, JF.points(s.rows, spec.extra.idx),
-        { dash: [6, 4], width: 1.5, fill: spec.extra.fill ? '-1' : false, bg: JF.withAlpha(s.color, 0.12) }));
+      ds.push(withDir(JF.line(`${s.label} ${spec.extra.label}`, s.color, JF.points(s.rows, spec.extra.idx),
+        { dash: [6, 4], width: 1.5, fill: spec.extra.fill ? '-1' : false, bg: JF.withAlpha(s.color, 0.12) }),
+        s.rows, spec.extra.idx === 2 ? 3 : 6, 91));   // rafales : direction du vent ; houle primaire : la sienne
     }
   }
   if (panel.obs) {
     const rows = panel.obs.rows;
-    ds.push(JF.line(panel.obs.label, text, JF.points(rows, spec.idx), { width: 2.5 }));
-    if (spec.obsExtra) ds.push(JF.line(`${panel.obs.label} ${spec.obsExtra.label}`, sub, JF.points(rows, spec.obsExtra.idx), { dash: [2, 3], width: 1.5 }));
+    const tol = panel.kind === 'wave' ? 40 : 20;
+    ds.push(withDir(JF.line(panel.obs.label, text, JF.points(rows, spec.idx), { width: 2.5 }), rows, 3, tol));
+    if (spec.obsExtra) ds.push(withDir(JF.line(`${panel.obs.label} ${spec.obsExtra.label}`, sub, JF.points(rows, spec.obsExtra.idx), { dash: [2, 3], width: 1.5 }), rows, 3, tol));
   }
   return ds;
 }
@@ -426,9 +431,13 @@ function showTip(e, chart) {
     if (!best || dist < best.dist) best = { d, v, dist };
   });
   if (!best || best.dist > 28) return hideTip();
-  const digits = chart.$sym === 'm' ? 1 : 0;
+  const digits = chart.$sym === 'm' ? 1 : 0, dd = best.d.$dir;
+  const dir = dd && JF.nearest(dd.rows, ms, dd.tolMs)?.[dd.idx];
+  // Même flèche que sur les graphes : elle montre où va le vent ou la houle.
+  const arrow = dir == null ? '' : `<svg class="dir" viewBox="-10 -10 20 20" aria-label="${JF.compass(dir)}">` +
+    `<polygon points="0,-10 6,6 0,3 -6,6" transform="rotate(${Math.round(dir + 180)})"/></svg>`;
   tip.innerHTML = `<b>${JF.fmt.time.format(state.hover)}</b><span><span class="sw" style="background:${best.d.borderColor}"></span>` +
-    `<b>${JF.fix(best.v, digits)} ${chart.$sym}</b></span>`;
+    `<b>${JF.fix(best.v, digits)} ${chart.$sym}</b>${arrow}</span>`;
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
   let x = e.clientX + 14, y = e.clientY - h - 12;
