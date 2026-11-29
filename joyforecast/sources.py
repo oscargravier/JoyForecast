@@ -15,6 +15,7 @@ import urllib.request
 from .kinds import KINDS
 
 BOM_URL = "https://www.bom.gov.au/fwo/{product}/{product}.{station}.json"
+BOM_FORECAST_URL = "https://api.weather.bom.gov.au/v1/locations/{geohash}/forecasts/hourly"
 METAR_URL = "https://aviationweather.gov/api/data/metar?ids={icao}&format=json&hours=72"
 BUOY_URL = ("https://thredds.aodn.org.au/thredds/dodsC/Department_of_Planning_and_Environment-"
             "New_South_Wales/Manly_Hydraulics_Laboratory/WAVE-BUOYS/REALTIME/WAVE-PARAMETERS/"
@@ -78,6 +79,11 @@ class Source:
         return json.loads(self._get(BOM_URL.format(product=prefix, station=station),
                                     f"bom_{product}.json"))
 
+    def bom_forecast(self, lat, lon):
+        """Prévision horaire du BOM au point (l'API n'accepte que des geohash de 6 caractères)."""
+        gh = geohash(lat, lon)
+        return json.loads(self._get(BOM_FORECAST_URL.format(geohash=gh), f"bomfc_{gh}.json"))
+
     def metar(self, icao):
         return json.loads(self._get(METAR_URL.format(icao=icao), f"metar_{icao}.json"))
 
@@ -88,6 +94,21 @@ class Source:
 
 def _url(base, params, variables):
     return base + "?" + urllib.parse.urlencode({**params, "hourly": ",".join(variables)})
+
+
+def geohash(lat, lon, precision=6):
+    alphabet, bits, out = "0123456789bcdefghjkmnpqrstuvwxyz", [], ""
+    ranges, even = [[-90.0, 90.0], [-180.0, 180.0]], True
+    while len(out) < precision:
+        r, v = (ranges[1], lon) if even else (ranges[0], lat)
+        mid = (r[0] + r[1]) / 2
+        bits.append(v >= mid)
+        r[0 if v >= mid else 1] = mid
+        even = not even
+        if len(bits) == 5:
+            out += alphabet[sum(b << (4 - i) for i, b in enumerate(bits))]
+            bits = []
+    return out
 
 
 def num(value):
@@ -109,6 +130,21 @@ def parse_bom(data, station):
                      0.0 if label == "CALM" else num(d.get("wind_spd_kt")),
                      num(d.get("gust_kt")),
                      COMPASS.index(label) * 22.5 if label in COMPASS else None, "bom"))
+    return rows
+
+
+def parse_bom_forecast(data, point, model, issued, keep):
+    """Prévision horaire du BOM → mêmes lignes que parse_hourly (vent en nœuds, direction d'où il vient)."""
+    rows = []
+    for d in data["data"]:
+        wind = d.get("wind") or {}
+        speed = num(wind.get("speed_knot"))
+        valid = calendar.timegm(time.strptime(d["time"], "%Y-%m-%dT%H:%M:%SZ"))
+        if speed is None or not keep(valid):
+            continue
+        label = (wind.get("direction") or "").upper()
+        rows.append((point, model, valid, issued, speed, num(wind.get("gust_speed_knot")),
+                     0.0 if speed == 0 and label == "CALM" else (COMPASS.index(label) * 22.5 if label in COMPASS else None)))
     return rows
 
 

@@ -1,6 +1,7 @@
 """Tests hors ligne : formats des sources, archivage sans doublons, notation, passage complet."""
 import json
 import subprocess
+import time
 import sys
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import pytest
 
 from config import BUOYS, SPOTS, WAVE_MODELS, WIND_MODELS, WIND_STATIONS
 from joyforecast import scoring, store
-from joyforecast.sources import IMOS_EPOCH, parse_bom, parse_buoy, parse_hourly, parse_metar
+from joyforecast.sources import IMOS_EPOCH, geohash, parse_bom, parse_bom_forecast, parse_buoy, parse_hourly, parse_metar
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = 1_795_000_000 - 1_795_000_000 % 3600   # une heure ronde
@@ -23,6 +24,20 @@ def test_parse_bom_converts_compass_and_calm():
     assert rows[0] == ("sydney_airport", 1795930200, 14.0, 19.0, 157.5, "bom")
     assert rows[1][2:5] == (0.0, None, None)
     assert len(rows) == 2
+
+
+def test_geohash_matches_bom_location():
+    assert geohash(57.64911, 10.40744, 11) == "u4pruydqqvj"    # exemple de référence du geohash
+    assert geohash(-33.9475, 151.163)[:5] == "r3gqz"            # Kyeemagh : « r3gqzex » au BOM, centré ailleurs
+
+
+def test_parse_bom_forecast_reads_knots_and_compass():
+    data = {"data": [{"time": "2026-11-29T11:00:00Z", "wind": {"speed_knot": 7, "gust_speed_knot": 11, "direction": "SSW"}},
+                     {"time": "2026-11-29T12:00:00Z", "wind": {"speed_knot": 0, "gust_speed_knot": None, "direction": "CALM"}},
+                     {"time": "2026-11-29T13:00:00Z", "wind": {"speed_knot": None}}]}
+    rows = parse_bom_forecast(data, "kyeemagh", "bom", 100, lambda valid: True)
+    assert rows == [("kyeemagh", "bom", 1795950000, 100, 7.0, 11.0, 202.5),
+                    ("kyeemagh", "bom", 1795953600, 100, 0.0, None, 0.0)]
 
 
 def test_parse_metar_uses_mean_wind_when_no_gust_reported():
@@ -128,7 +143,13 @@ def fixtures(tmp_path):
         names = ("wind_speed_10m", "wind_gusts_10m", "wind_direction_10m") if kind == "wind" else \
             ("wave_height", "wave_peak_period", "wave_direction", "swell_wave_height",
              "swell_wave_peak_period", "swell_wave_direction")
-        for model in models:
+        for model, info in models.items():
+            if info.get("source") == "bom":
+                for s in SPOTS.values():
+                    (fx / f"bomfc_{geohash(s['lat'], s['lon'])}.json").write_text(json.dumps({"data": [
+                        {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(h)),
+                         "wind": {"speed_knot": 7, "gust_speed_knot": 11, "direction": "S"}} for h in hours]}))
+                continue
             loc = {"hourly": {"time": hours, **{n: [1.5] * len(hours) for n in names}}}
             (fx / f"{kind}_{model}.json").write_text(json.dumps([loc] * n_points))
     for st in WIND_STATIONS.values():

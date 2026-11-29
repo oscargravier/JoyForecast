@@ -17,7 +17,7 @@ import traceback
 from config import BUOYS, SCORING, SPOTS, WIND_STATIONS
 from joyforecast import export, scoring, store
 from joyforecast.kinds import KINDS
-from joyforecast.sources import Source, parse_bom, parse_buoy, parse_hourly, parse_metar
+from joyforecast.sources import Source, parse_bom, parse_bom_forecast, parse_buoy, parse_hourly, parse_metar
 
 MAX_DB_MB = 150            # base brute ; ~25-35 Mo compressée, loin de la limite GitHub de 100 Mo
 HORIZON_H = max(SCORING["leads_h"]) + 2    # la plus longue échéance notée doit être archivée
@@ -73,8 +73,14 @@ def forecasts(db, src, kind, now, status):
     keep = lambda valid: (0 < valid - now <= HORIZON_H * 3600
                           and (valid - now <= DENSE_HORIZON_H * 3600 or valid % (3 * 3600) == 0))
     new = 0
-    for model in KINDS[kind]["models"]:   # une requête par modèle : un modèle refusé n'emporte pas les autres
+    for model, info in KINDS[kind]["models"].items():   # une requête par modèle : un modèle refusé n'emporte pas les autres
         try:
+            if info.get("source") == "bom":     # pas d'heures passées : rien pour l'affichage d'avant
+                rows = [row for point, (lat, lon) in points.items()
+                        for row in parse_bom_forecast(src.bom_forecast(lat, lon), point, model, now, keep)]
+                new += store.store_forecasts(db, kind, rows, now)
+                store.log_fetch(db, kind, model, now)
+                continue
             answers = src.open_meteo(kind, model, list(points.values()))
             rows = [row for point, answer in zip(points, answers)
                     for row in parse_hourly(answer["hourly"], point, model, kind, now, keep)]
