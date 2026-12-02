@@ -151,14 +151,17 @@ const JF = (() => {
     return [now - 48 * H, end];
   }
 
-  // `end` : fin de l'axe quand le graphe défile au-delà de la fenêtre visible (jusqu'à 7 jours).
+  // Axe du temps, fenêtre d'ouverture par défaut. Les gradations s'espacent selon le zoom :
+  // toutes les 1, 2, 3, 6, 12 ou 24 h, pour garder au moins 40 px entre deux.
   function timeAxis(now, end) {
     const [min, winEnd] = windowRange(now), max = end ?? winEnd;
     return {
       type: 'linear', min, max,
       afterBuildTicks(axis) {
+        const pxPerH = axis.width * H / Math.max(axis.max - axis.min, H);
+        const step = [1, 2, 3, 6, 12, 24].find(s => s * pxPerH >= 40) || 24;
         const ticks = [];
-        for (let t = Math.ceil(axis.min / H) * H; t <= axis.max; t += H) if (localHour(t) % 6 === 0) ticks.push({ value: t });
+        for (let t = Math.ceil(axis.min / H) * H; t <= axis.max; t += H) if (localHour(t) % step === 0) ticks.push({ value: t });
         axis.ticks = ticks;
       },
       ticks: { color: css('--text-secondary'), maxRotation: 0, autoSkip: true,
@@ -167,19 +170,19 @@ const JF = (() => {
     };
   }
 
-  // Trait vertical à l'heure actuelle (pointillé) et à l'heure touchée (plein).
+  // Trait vertical à l'heure actuelle (couleur --now) et à l'heure touchée (fin, noir).
   const markers = getState => ({
     id: 'markers',
     afterDatasetsDraw(chart) {
       const { ctx, chartArea: a, scales: { x } } = chart;
-      const draw = (ms, color, dash) => {
+      const draw = (ms, color, dash, width = 1) => {
         const px = x.getPixelForValue(ms);
         if (px < a.left || px > a.right) return;
-        ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash(dash);
+        ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
         ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke(); ctx.restore();
       };
       const { now, hover } = getState();
-      draw(now, css('--text-secondary'), [4, 4]);
+      draw(now, css('--now'), [], 1.5);
       if (hover != null) draw(hover, css('--text-primary'), []);
     },
   });
@@ -351,11 +354,14 @@ const JF = (() => {
       ctx.fillStyle = css('--text-secondary');
       ctx.font = `600 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      let drawn = false, lastRight = -Infinity;
       for (let t = Math.floor(x.min / H) * H - 24 * H; t <= x.max; t += H) {
         if (localHour(t) !== 12) continue;
-        const px = x.getPixelForValue(t);
-        if (px >= a.left + 12 && px <= a.right - 12) ctx.fillText(fmt.day.format(t), px, dayY);
+        const px = x.getPixelForValue(t), label = fmt.day.format(t), half = ctx.measureText(label).width / 2;
+        if (px < a.left + 12 || px > a.right - 12 || px - half < lastRight + 8) continue;   // zoom arrière : pas de chevauchement
+        ctx.fillText(label, px, dayY); drawn = true; lastRight = px + half;
       }
+      if (!drawn) ctx.fillText(fmt.day.format((x.min + x.max) / 2), (a.left + a.right) / 2, dayY);   // zoom sans midi visible
       ctx.restore();
     },
   });
@@ -394,25 +400,6 @@ const JF = (() => {
 
   const arrowAxis = n => ({ min: 0, max: n, afterFit: s => { s.width = Y_AXIS_PX; },
     grid: { display: false }, ticks: { display: false } });
-
-  // Le graphe défile à l'horizontale : on recopie son axe vertical dans un petit canvas collé à
-  // gauche (position: sticky), pour garder l'échelle sous les yeux.
-  const stickyYAxis = overlay => ({
-    id: 'stickyYAxis',
-    afterDraw(chart) {
-      const w = Math.ceil(chart.chartArea.left), h = chart.height, dpr = chart.currentDevicePixelRatio || 1;
-      if (overlay.width !== Math.round(w * dpr) || overlay.height !== Math.round(h * dpr)) {
-        overlay.width = Math.round(w * dpr); overlay.height = Math.round(h * dpr);
-        overlay.style.width = `${w}px`; overlay.style.height = `${h}px`;
-      }
-      const o = overlay.getContext('2d');
-      const ph = Math.round(chart.chartArea.bottom * dpr) + 2;   // sans les dates de l'axe du temps
-      o.clearRect(0, 0, overlay.width, overlay.height);
-      o.fillStyle = css('--surface');
-      o.fillRect(0, 0, overlay.width, ph);
-      o.drawImage(chart.canvas, 0, 0, overlay.width, ph, 0, 0, overlay.width, ph);
-    },
-  });
 
   // Légende en HTML, au-dessus du graphe : elle ne défile pas avec lui.
   const legendHtml = datasets => datasets.map(d => `<span><i class="lg" style="border-top:${d.borderWidth > 1.5 ? 2 : 1.5}px ` +
@@ -529,6 +516,6 @@ const JF = (() => {
   setupLanguage();
 
   return { H, LANG, L, buoyName, MODES, fmt, localHour, css, esc, compass, fix, int, slot, store, start, modelsOf, spotsOf, homeSpot,
-           chips, select, windowRange, timeAxis, markers, stickyYAxis, legendHtml, withAlpha, points, line, Y_AXIS_PX, ARROW_ROW_PX, arrowsPlugin, topBandHeight, topBandPlugin, directionGroups, consensusDir, sunTimes, nightPlugin, arrowAxis, baseOptions, nearest, meanSeries,
+           chips, select, windowRange, timeAxis, markers, legendHtml, withAlpha, points, line, Y_AXIS_PX, ARROW_ROW_PX, arrowsPlugin, topBandHeight, topBandPlugin, directionGroups, consensusDir, sunTimes, nightPlugin, arrowAxis, baseOptions, nearest, meanSeries,
            notesTable, rulesText, footer };
 })();

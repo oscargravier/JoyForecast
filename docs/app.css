@@ -1,21 +1,21 @@
 :root {
   color-scheme: light;
   --bg: #f6f6f4; --surface: #ffffff; --line: #e4e4e0;
-  --text-primary: #191919; --text-secondary: #666666; --warn: #b45309; --night: rgba(30, 40, 90, .07);
+  --text-primary: #191919; --text-secondary: #666666; --warn: #b45309; --now: #e0245e; --night: rgba(30, 40, 90, .07);
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #111111; --surface: #191919; --line: #2c2c2c;
-    --text-primary: #efefef; --text-secondary: #9c9c9c; --warn: #f59e0b; --night: rgba(150, 170, 255, .08);
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --warn: #f59e0b; --now: #ff5c8a; --night: rgba(150, 170, 255, .08);
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #111111; --surface: #191919; --line: #2c2c2c;
-  --text-primary: #efefef; --text-secondary: #9c9c9c; --warn: #f59e0b; --night: rgba(150, 170, 255, .08);
+  --text-primary: #efefef; --text-secondary: #9c9c9c; --warn: #f59e0b; --now: #ff5c8a; --night: rgba(150, 170, 255, .08);
   --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
 }
 * { box-sizing: border-box; }
@@ -61,10 +61,10 @@ select {
 .big { font-size: 34px; font-weight: 650; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .big small { font-size: 15px; font-weight: 500; color: var(--text-secondary); }
 .now-row svg { width: 40px; height: 40px; flex: none; }
-.xscroll { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
-.xinner { position: relative; height: 260px; }
+.xinner { position: relative; height: 260px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .xinner .plot { position: absolute; inset: 0; }
-.xinner .yaxis { position: sticky; left: 0; z-index: 1; display: block; pointer-events: none; }
+.xinner canvas { cursor: grab; touch-action: pan-y; }
+.xinner canvas:active { cursor: grabbing; }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; margin-bottom: 4px; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .legend .lg { width: 14px; display: inline-block; }
@@ -92,3 +92,12 @@ footer { margin-top: 4px; }
 .tip b { color: var(--text-primary); }
 .tip[hidden] { display: none; }
 .tip .dir { width: 24px; height: 24px; flex: none; margin: -4px 0 -4px 2px; fill: var(--text-primary); }
+/* Téléphone : les cartes et les graphes prennent toute la largeur de l'écran, et les graphes sont plus hauts. */
+@media (max-width: 600px) {
+  main { padding-left: 0; padding-right: 0; }
+  main > :not(#view), #view > :not(.card) { padding-left: 12px; padding-right: 12px; }
+  .card { border-radius: 0; border-left: 0; border-right: 0; padding: 12px 0; }
+  .card > :not(.xinner) { padding-left: 12px; padding-right: 12px; }
+  .card > .xinner { margin-right: 4px; }
+  .xinner:not([style]) { height: 340px; }
+}

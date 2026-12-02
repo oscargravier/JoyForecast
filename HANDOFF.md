@@ -15,7 +15,7 @@ Ce fichier sert à reprendre le travail dans une nouvelle conversation. Le READM
   - les relevés tracés par-dessus ;
   - la direction sur un graphe à part ;
   - tout en nœuds.
-- **Fenêtre de temps :** 48 h de relevés passés. Côté prévisions, la journée en cours, plus le lendemain à partir de 16 h (heure de Sydney).
+- **Fenêtre de temps :** à l'ouverture, 48 h de relevés passés, puis la journée en cours, plus le lendemain à partir de 16 h (heure de Sydney). Zoom (pincement, molette) et glisser pour aller de 7 jours en arrière à 7 jours devant (chartjs-plugin-zoom + hammerjs) ; double tap pour revenir.
 - **Archive de toutes les prévisions et de tous les relevés**, avec un plafond de taille : au-delà, les données les plus anciennes sont supprimées.
 - **Notes des modèles sur l'accueil :** la note du vent seulement en mode vent, celle de la houle seulement en mode surf.
 - **Une page « Revue des modèles »** (mode vent ou surf, tous les spots ou spot par spot) : la fiabilité de chaque modèle selon l'échéance, sur un axe compressé de 1 h à 7 jours.

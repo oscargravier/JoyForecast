@@ -6,7 +6,7 @@ Prévisions et relevés de vent et de houle pour mes spots de Sydney, avec une n
   - **Vent** (kite, wing) : le vent seul. Spot d'accueil : Kyeemagh.
   - **Surf** : la houle et le vent. Spot d'accueil : Maroubra.
 
-  Un menu déroulant permet de choisir un autre spot, ou de **comparer tous les spots** du mode. Chaque graphe affiche les modèles superposés ou un seul à la fois, avec les relevés par-dessus. La fenêtre couvre 48 h de passé, puis la journée en cours, plus le lendemain après 16 h (heure de Sydney). La note des modèles s'affiche en bas : celle du vent en mode vent, celle de la houle en mode surf.
+  Un menu déroulant permet de choisir un autre spot, ou de **comparer tous les spots** du mode. Chaque graphe affiche les modèles superposés ou un seul à la fois, avec les relevés par-dessus. À l'ouverture, la fenêtre couvre 48 h de passé, puis la journée en cours, plus le lendemain après 16 h (heure de Sydney). On zoome sur l'axe du temps en pinçant à deux doigts (téléphone) ou avec la molette ou le trackpad (ordinateur), on fait glisser le graphe pour remonter jusqu'à 7 jours en arrière ou aller jusqu'à 7 jours devant, et un double tap (ou double clic) revient à la fenêtre d'origine. Un trait vertical marque l'heure actuelle. La note des modèles s'affiche en bas : celle du vent en mode vent, celle de la houle en mode surf.
 - **Revue des modèles** (`docs/review.html`). La fiabilité et l'erreur de chaque modèle selon l'échéance, c'est-à-dire combien de temps avant l'heure prévue la prévision était disponible, de 1 h à 7 jours. On peut l'afficher pour tous les spots ou spot par spot, sur tout l'historique ou sur les 7 derniers jours.
 
 | | Prévisions (Open-Meteo, gratuit) | Relevés |
